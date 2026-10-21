@@ -38,6 +38,24 @@ class HomeContentFilterTest {
     }
 
     @Test
+    fun personalRecommendationRowsStayOnHomeEvenWhenNamedAnime() {
+        fun definition(type: String, id: String, name: String) = HomeCatalogDefinition(
+            key = "$PersonalRecommendationsAddonId:$type:$id",
+            defaultTitle = name,
+            catalogName = name,
+            addonName = "For You",
+            manifestUrl = "https://example.test/foryou/manifest.json",
+            type = type,
+            catalogId = id,
+            supportsPagination = false,
+            descriptorSignature = "",
+        )
+
+        assertEquals(HomeContentFilter.All, definition("movie", "foryou-movies", "Recommended Movies").contentFilter)
+        assertEquals(HomeContentFilter.All, definition("series", "foryou-anime", "Anime for You").contentFilter)
+    }
+
+    @Test
     fun watchedContentIsSortedByTypeAndAnimeIds() {
         assertEquals(HomeContentFilter.Movies, homeContentFilterForContent(type = "movie", contentId = "tt0111161"))
         assertEquals(HomeContentFilter.TvShows, homeContentFilterForContent(type = "series", contentId = "tt0903747"))

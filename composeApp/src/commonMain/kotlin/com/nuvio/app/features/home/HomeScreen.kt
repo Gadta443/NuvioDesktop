@@ -882,11 +882,13 @@ fun HomeScreen(
     val collectionsMap = remember(visibleCollections) {
         visibleCollections.associateBy { "collection_${it.id}" }
     }
-    // On desktop, Home is just the banner and Continue Watching: catalog rows live in the Movies / TV Shows / Anime
-    // tabs. Mobile has no such tabs, so its Home keeps them.
+    // On desktop, Home is the banner, Continue Watching and only its own rows (e.g. For You): the other catalog rows
+    // live in the Movies / TV Shows / Anime tabs. Mobile has no such tabs, so its Home keeps them all.
     val showsCatalogRows = contentFilter != HomeContentFilter.All || !isDesktop
     val sectionsMap = remember(homeUiState.sections, showsCatalogRows) {
-        if (showsCatalogRows) homeUiState.sections.associateBy(HomeCatalogSection::key) else emptyMap()
+        homeUiState.sections
+            .filter { section -> showsCatalogRows || section.contentFilter == HomeContentFilter.All }
+            .associateBy(HomeCatalogSection::key)
     }
     val enabledHomeItems = remember(homeSettingsUiState.items) {
         homeSettingsUiState.items.filter { it.enabled }

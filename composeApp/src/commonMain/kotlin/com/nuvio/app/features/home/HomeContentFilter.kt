@@ -13,11 +13,18 @@ enum class HomeContentFilter {
     Anime,
 }
 
+/** Ray's personal recommendations addon (served by Nuvio Plus): its rows belong on Home, whatever their type or name. */
+internal const val PersonalRecommendationsAddonId = "community.nuvioplus.foryou"
+
 internal val HomeCatalogDefinition.contentFilter: HomeContentFilter
-    get() = homeContentFilterFor(
-        type = type,
-        labels = listOf(key, catalogName, addonName),
-    )
+    get() = if (key.startsWith("$PersonalRecommendationsAddonId:")) {
+        HomeContentFilter.All
+    } else {
+        homeContentFilterFor(
+            type = type,
+            labels = listOf(key, catalogName, addonName),
+        )
+    }
 
 /**
  * Anime addons (Kitsu, MAL, AniList, ...) often publish their catalogs as plain `movie` / `series`,

@@ -246,9 +246,22 @@ object HomeRepository {
         } else {
             emptyMap()
         }
-        // On desktop, Home's banner mixes the tabs' banners (movie, show, anime, ...). On mobile (no browse tabs), and
-        // when there are no browse rows, it uses the hero sources picked in Homescreen settings.
-        val catalogHeroItems = (if (isDesktop) browseHeroItems.values.toList().interleaved() else emptyList())
+        // On desktop, Home's banner shows its own first row (For You's Top Picks) in order, best first, or else mixes
+        // the tabs' banners (movie, show, anime, ...). On mobile (no browse tabs), and when there are no browse rows,
+        // it uses the hero sources picked in Homescreen settings.
+        val homeRowHeroItems = if (isDesktop && snapshot.heroEnabled) {
+            enabledDefinitions
+                .firstOrNull { definition -> definition.contentFilter == HomeContentFilter.All }
+                ?.let { definition -> cachedSections[definition.cacheKey] }
+                ?.withPosterOverlay()
+                ?.withReleaseFilter()
+                ?.items
+                .orEmpty()
+        } else {
+            emptyList()
+        }
+        val catalogHeroItems = homeRowHeroItems
+            .ifEmpty { if (isDesktop) browseHeroItems.values.toList().interleaved() else emptyList() }
             .distinctBy { item -> "${item.type}:${item.id}" }
             .take(HOME_HERO_ITEM_LIMIT)
             .ifEmpty { heroItemsFrom(heroSourceDefinitions, Random(heroSeed)) }
