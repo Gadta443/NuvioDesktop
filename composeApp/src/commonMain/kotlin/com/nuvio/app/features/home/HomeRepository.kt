@@ -50,7 +50,9 @@ object HomeRepository {
     private var lastPublishedCatalogHeroEmpty: Boolean = true
     private var lastErrorMessage: String? = null
 
-    fun refresh(addons: List<ManagedAddon>, force: Boolean = false) {
+    fun refresh(addons: List<ManagedAddon>, force: Boolean = false) = refresh(addons, force, onlyMissing = false)
+
+    private fun refresh(addons: List<ManagedAddon>, force: Boolean, onlyMissing: Boolean) {
         val activeAddons = addons.enabledAddons()
         val requests = buildHomeCatalogDefinitions(activeAddons)
         currentDefinitions = requests
@@ -87,7 +89,7 @@ object HomeRepository {
             val prioritizedRequests = prioritizeDefinitions(
                 definitions = requests,
                 snapshot = HomeCatalogSettingsRepository.snapshot(),
-            )
+            ).filter { request -> !onlyMissing || request.cacheKey !in cachedSections }
             val loadedSections = linkedMapOf<String, HomeCatalogSection>().apply {
                 putAll(cachedSections)
             }
@@ -150,6 +152,13 @@ object HomeRepository {
             isLoading = _uiState.value.isLoading,
             requestKey = currentRequestKey,
         )
+        // Only shown rows are fetched, so a row switched on in settings is fetched now.
+        val snapshot = HomeCatalogSettingsRepository.snapshot()
+        if (activeJob?.isActive != true &&
+            currentDefinitions.any { it.isNeeded(snapshot) && it.cacheKey !in cachedSections }
+        ) {
+            refresh(AddonRepository.uiState.value.addons, force = false, onlyMissing = true)
+        }
         ensureCollectionHeroFallback(
             addons = AddonRepository.uiState.value.addons.enabledAddons(),
             forceRefresh = false,
@@ -188,12 +197,12 @@ object HomeRepository {
         fun HomeCatalogSection.withPosterOverlay(): HomeCatalogSection =
             copy(items = items.reapplyCustomPosterUrls(posterPattern))
 
-        val sections = currentDefinitions
+        val enabledDefinitions = currentDefinitions
             .sortedBy { definition -> preferences[definition.key]?.order ?: Int.MAX_VALUE }
+            .filter { definition -> preferences[definition.key]?.enabled != false }
+        val sections = enabledDefinitions
             .mapNotNull { definition ->
                 val preference = preferences[definition.key]
-                if (preference?.enabled == false) return@mapNotNull null
-
                 val section = cachedSections[definition.cacheKey]
                     ?.withPosterOverlay()
                     ?.withReleaseFilter()
@@ -202,22 +211,47 @@ object HomeRepository {
                 val customTitle = preference?.customTitle.orEmpty()
                 section.copy(
                     title = customTitle.ifBlank { definition.titleFor(snapshot.showCatalogType) },
+                    contentFilter = definition.contentFilter,
                 )
             }
 
-        val catalogHeroItems = if (snapshot.heroEnabled) {
-            val heroRandom = Random((requestKey?.hashCode() ?: 0).absoluteValue + 1)
-            currentDefinitions
-                .filter { definition -> preferences[definition.key]?.heroSourceEnabled != false }
+        val heroSourceDefinitions = if (snapshot.heroEnabled) {
+            currentDefinitions.filter { definition -> preferences[definition.key]?.heroSourceEnabled != false }
+        } else {
+            emptyList()
+        }
+        fun heroItemsFrom(definitions: List<HomeCatalogDefinition>, heroRandom: Random): List<MetaPreview> =
+            definitions
                 .mapNotNull { definition -> cachedSections[definition.cacheKey] }
                 .map { section -> section.withPosterOverlay().withReleaseFilter() }
                 .flatMap { section -> section.items }
                 .distinctBy { item -> "${item.type}:${item.id}" }
                 .shuffled(heroRandom)
                 .take(HOME_HERO_ITEM_LIMIT)
+
+        val heroSeed = (requestKey?.hashCode() ?: 0).absoluteValue + 1
+        // A browse tab's banner comes from its own first rows (e.g. Popular and Trending), as many as Home's hero
+        // picker allows, so every tab has one no matter which rows are picked as Home hero sources.
+        val browseHeroItems = if (snapshot.heroEnabled) {
+            HomeContentFilter.entries
+                .filter { filter -> filter != HomeContentFilter.All }
+                .associateWith { filter ->
+                    heroItemsFrom(
+                        definitions = enabledDefinitions
+                            .filter { definition -> definition.contentFilter == filter }
+                            .take(HomeCatalogSettingsRepository.HERO_SOURCE_SELECTION_LIMIT),
+                        heroRandom = Random(heroSeed + filter.ordinal),
+                    )
+                }
         } else {
-            emptyList()
+            emptyMap()
         }
+        // On desktop, Home's banner mixes the tabs' banners (movie, show, anime, ...). On mobile (no browse tabs), and
+        // when there are no browse rows, it uses the hero sources picked in Homescreen settings.
+        val catalogHeroItems = (if (isDesktop) browseHeroItems.values.toList().interleaved() else emptyList())
+            .distinctBy { item -> "${item.type}:${item.id}" }
+            .take(HOME_HERO_ITEM_LIMIT)
+            .ifEmpty { heroItemsFrom(heroSourceDefinitions, Random(heroSeed)) }
         lastPublishedCatalogHeroEmpty = snapshot.heroEnabled && catalogHeroItems.isEmpty()
         val heroItems = if (snapshot.heroEnabled) {
             catalogHeroItems.ifEmpty { cachedCollectionHeroItems }
@@ -230,6 +264,7 @@ object HomeRepository {
             heroItems = heroItems,
             sections = sections,
             errorMessage = if (sections.isEmpty()) lastErrorMessage else null,
+            browseHeroItems = browseHeroItems,
         )
         if (_uiState.value != nextState) _uiState.value = nextState
     }
@@ -493,26 +528,27 @@ object HomeRepository {
 private const val HOME_HERO_ITEM_LIMIT = 8
 private const val HOME_COLLECTION_HERO_SOURCE_LIMIT = 6
 private const val HOME_COLLECTION_HERO_SOURCE_ITEM_LIMIT = 8
-private const val HOME_CATALOG_FETCH_BATCH_SIZE = 4
+private const val HOME_CATALOG_FETCH_BATCH_SIZE = 8
 private const val HOME_CATALOG_PREVIEW_FETCH_LIMIT = 18
 private const val DESKTOP_HOME_CATALOG_PREVIEW_FETCH_LIMIT = 64
 private const val DESKTOP_HOME_CATALOG_PREVIEW_MAX_PAGES = 4
 private const val HOME_CATALOG_PUBLISH_INTERVAL = 2
 
+internal fun <T> List<List<T>>.interleaved(): List<T> {
+    val longest = maxOfOrNull { list -> list.size } ?: 0
+    return (0 until longest).flatMap { index -> mapNotNull { list -> list.getOrNull(index) } }
+}
+
+/** Rows that are switched off (and don't feed the banner) aren't shown, so they aren't fetched. */
+private fun HomeCatalogDefinition.isNeeded(snapshot: HomeCatalogSettingsSnapshot): Boolean {
+    val preference = snapshot.preferences[key] ?: return true
+    return preference.enabled || (snapshot.heroEnabled && preference.heroSourceEnabled)
+}
+
 private fun prioritizeDefinitions(
     definitions: List<HomeCatalogDefinition>,
     snapshot: HomeCatalogSettingsSnapshot,
-): List<HomeCatalogDefinition> {
-    val orderedDefinitions = definitions.sortedBy { definition ->
-        snapshot.preferences[definition.key]?.order ?: Int.MAX_VALUE
-    }
-    val (priority, remainder) = orderedDefinitions.partition { definition ->
-        val preference = snapshot.preferences[definition.key]
-        if (preference == null) {
-            true
-        } else {
-            preference.enabled || (snapshot.heroEnabled && preference.heroSourceEnabled)
-        }
-    }
-    return priority + remainder
-}
+): List<HomeCatalogDefinition> =
+    definitions
+        .sortedBy { definition -> snapshot.preferences[definition.key]?.order ?: Int.MAX_VALUE }
+        .filter { definition -> definition.isNeeded(snapshot) }

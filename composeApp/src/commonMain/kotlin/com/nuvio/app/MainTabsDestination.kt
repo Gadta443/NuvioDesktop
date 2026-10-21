@@ -54,13 +54,20 @@ import com.nuvio.app.features.settings.ThemeSettingsRepository
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.compose_nav_anime
 import nuvio.composeapp.generated.resources.compose_nav_home
 import nuvio.composeapp.generated.resources.compose_nav_library
+import nuvio.composeapp.generated.resources.compose_nav_movies
 import nuvio.composeapp.generated.resources.compose_nav_profile
 import nuvio.composeapp.generated.resources.compose_nav_search
 import nuvio.composeapp.generated.resources.compose_nav_settings
+import nuvio.composeapp.generated.resources.compose_nav_tv_shows
+import nuvio.composeapp.generated.resources.sidebar_anime
+import nuvio.composeapp.generated.resources.sidebar_home
 import nuvio.composeapp.generated.resources.sidebar_library
+import nuvio.composeapp.generated.resources.sidebar_movies
 import nuvio.composeapp.generated.resources.sidebar_search
+import nuvio.composeapp.generated.resources.sidebar_tv_shows
 import org.jetbrains.compose.resources.stringResource
 @Composable
 internal fun MainTabsDestination(
@@ -141,13 +148,41 @@ internal fun MainTabsDestination(
         }
         val navBarGlowEnabled by ThemeSettingsRepository.navBarGlowEnabled.collectAsStateWithLifecycle()
         var isTopProfileSwitcherOpen by remember { mutableStateOf(false) }
+        // Mobile bars are too narrow for seven items, so the browse tabs are desktop-only.
+        val browseNavigationItems = if (isDesktop) {
+            listOf(
+                FloatingNavigationItem(
+                    selected = selectedTab == AppScreenTab.Movies,
+                    onClick = { onTabSelected(AppScreenTab.Movies) },
+                    drawable = Res.drawable.sidebar_movies,
+                    label = stringResource(Res.string.compose_nav_movies),
+                ),
+                FloatingNavigationItem(
+                    selected = selectedTab == AppScreenTab.TvShows,
+                    onClick = { onTabSelected(AppScreenTab.TvShows) },
+                    drawable = Res.drawable.sidebar_tv_shows,
+                    label = stringResource(Res.string.compose_nav_tv_shows),
+                ),
+                FloatingNavigationItem(
+                    selected = selectedTab == AppScreenTab.Anime,
+                    onClick = { onTabSelected(AppScreenTab.Anime) },
+                    drawable = Res.drawable.sidebar_anime,
+                    label = stringResource(Res.string.compose_nav_anime),
+                ),
+            )
+        } else {
+            emptyList()
+        }
         val floatingNavigationItems = listOf(
             FloatingNavigationItem(
                 selected = selectedTab == AppScreenTab.Home,
                 onClick = { onTabSelected(AppScreenTab.Home) },
-                icon = Icons.Filled.Home,
+                // Desktop uses the drawable from the same icon family as the browse/search/library tabs.
+                icon = if (isDesktop) null else Icons.Filled.Home,
+                drawable = if (isDesktop) Res.drawable.sidebar_home else null,
                 label = stringResource(Res.string.compose_nav_home),
             ),
+        ) + browseNavigationItems + listOf(
             FloatingNavigationItem(
                 selected = selectedTab == AppScreenTab.Search,
                 onClick = { onTabSelected(AppScreenTab.Search) },
@@ -303,6 +338,7 @@ internal fun MainTabsDestination(
                 if (useDesktopTopBar) {
                     DesktopNavigationBar(
                         items = floatingNavigationItems,
+                        isHomeSelected = selectedTab.isHomeFeed,
                         modifier = Modifier.align(Alignment.TopCenter),
                         contentPadding = PaddingValues(
                             top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp,

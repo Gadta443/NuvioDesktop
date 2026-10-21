@@ -55,7 +55,8 @@ internal fun officialConfiguration() = ServerConfiguration(
     capabilities = ServerCapabilities(
         emailPasswordAuth = true,
         tvLogin = true,
-        watchParty = true,
+        // Builds pointed at a self-hosted backend have no watch party functions; asking only returns 404s.
+        watchParty = SupabaseConfig.URL.trim().trimEnd('/').equals("https://api.nuvio.tv", ignoreCase = true),
     ),
     isCustom = false,
     fallbackBackendUrl = SupabaseConfig.FALLBACK_URL.trim().trimEnd('/').takeIf { it.isNotBlank() },

@@ -1201,6 +1201,7 @@ kotlin {
             }
         }
         commonMain.dependencies {
+            implementation(libs.ktor.client.encoding)
             implementation("io.coil-kt.coil3:coil-compose:${libs.versions.coil.get()}") {
                 exclude(group = "org.jetbrains.skiko", module = "skiko")
             }

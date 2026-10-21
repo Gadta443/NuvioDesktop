@@ -1747,7 +1747,8 @@ static void setMpvOptionString(mpv_handle *mpv, const char *name, const char *va
     setMpvOptionString(_mpv, "tone-mapping", "auto");
     setMpvOptionString(_mpv, "hdr-compute-peak", "no");
     setMpvOptionString(_mpv, "dither-depth", "auto");
-    setMpvOptionString(_mpv, "demuxer-max-bytes", "150MiB");
+    // ~1 minute of a 4K remux ahead (150MiB was ~15s), so dips on long-distance debrid links don't stall playback.
+    setMpvOptionString(_mpv, "demuxer-max-bytes", "512MiB");
     setMpvOptionString(
         _mpv,
         "stream-lavf-o",

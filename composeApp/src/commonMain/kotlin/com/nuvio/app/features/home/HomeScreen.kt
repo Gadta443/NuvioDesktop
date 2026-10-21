@@ -119,6 +119,9 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun HomeScreen(
     modifier: Modifier = Modifier,
+    tab: AppScreenTab = AppScreenTab.Home,
+    // Browse tabs (Movies / TV Shows / Anime) are Home narrowed to one kind of content.
+    contentFilter: HomeContentFilter = HomeContentFilter.All,
     topChromePadding: Dp? = null,
     animateCollectionGifs: Boolean = true,
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
@@ -147,15 +150,18 @@ fun HomeScreen(
     }
 
     val addonsUiState by AddonRepository.uiState.collectAsStateWithLifecycle()
-    val homeUiState by HomeRepository.uiState.collectAsStateWithLifecycle()
+    val repositoryUiState by HomeRepository.uiState.collectAsStateWithLifecycle()
+    val homeUiState = remember(repositoryUiState, contentFilter) { repositoryUiState.forContentFilter(contentFilter) }
     val homeSettingsUiState by HomeCatalogSettingsRepository.uiState.collectAsStateWithLifecycle()
     val homeListState = rememberSaveable(saver = LazyListState.Saver) { LazyListState() }
     val continueWatchingListState = rememberLazyListState()
     val upcomingListState = rememberLazyListState()
+    val continueWatchingShowsListState = rememberLazyListState()
     ScreenActivityEffect(homeListState, continueWatchingListState, upcomingListState) { active ->
         if (!active) {
             homeListState.stopScroll(MutatePriority.PreventUserInput)
             continueWatchingListState.stopScroll(MutatePriority.PreventUserInput)
+            continueWatchingShowsListState.stopScroll(MutatePriority.PreventUserInput)
             upcomingListState.stopScroll(MutatePriority.PreventUserInput)
         }
     }
@@ -186,7 +192,7 @@ fun HomeScreen(
         snapshotFlow {
             (homeListState.firstVisibleItemIndex * 80f) + homeListState.firstVisibleItemScrollOffset.toFloat()
         }.collect { calculatedOffset ->
-            navBarScrollState?.updateScrollOffset(AppScreenTab.Home, calculatedOffset)
+            navBarScrollState?.updateScrollOffset(tab, calculatedOffset)
         }
     }
 
@@ -552,9 +558,11 @@ fun HomeScreen(
     val (continueWatchingItems, upcomingItems) = remember(
         shuffledContinueWatchingItems,
         continueWatchingPreferences.sortMode,
+        contentFilter,
     ) {
         splitUpcomingItems(
-            items = shuffledContinueWatchingItems,
+            // Filter only what's shown: everything above, and the caches it saves, stays unfiltered.
+            items = shuffledContinueWatchingItems.filter { item -> item.matches(contentFilter) },
             mode = continueWatchingPreferences.sortMode,
         )
     }
@@ -867,14 +875,18 @@ fun HomeScreen(
         onFirstCatalogRendered?.invoke()
     }
 
-    val visibleCollections = remember(collections) {
-        collections.filter { it.folders.isNotEmpty() }
+    // Collections are hand-picked folders of mixed content, so they stay on Home.
+    val visibleCollections = remember(collections, contentFilter) {
+        if (contentFilter == HomeContentFilter.All) collections.filter { it.folders.isNotEmpty() } else emptyList()
     }
     val collectionsMap = remember(visibleCollections) {
         visibleCollections.associateBy { "collection_${it.id}" }
     }
-    val sectionsMap = remember(homeUiState.sections) {
-        homeUiState.sections.associateBy(HomeCatalogSection::key)
+    // On desktop, Home is just the banner and Continue Watching: catalog rows live in the Movies / TV Shows / Anime
+    // tabs. Mobile has no such tabs, so its Home keeps them.
+    val showsCatalogRows = contentFilter != HomeContentFilter.All || !isDesktop
+    val sectionsMap = remember(homeUiState.sections, showsCatalogRows) {
+        if (showsCatalogRows) homeUiState.sections.associateBy(HomeCatalogSection::key) else emptyMap()
     }
     val enabledHomeItems = remember(homeSettingsUiState.items) {
         homeSettingsUiState.items.filter { it.enabled }
@@ -1039,13 +1051,15 @@ fun HomeScreen(
                         sectionPadding = homeSectionPadding,
                         layout = continueWatchingLayout,
                         continueWatchingListState = continueWatchingListState,
+                        continueWatchingShowsListState = continueWatchingShowsListState,
+                        splitMoviesAndShows = contentFilter == HomeContentFilter.All,
                         upcomingListState = upcomingListState,
                         onItemClick = onContinueWatchingClick,
                         onItemLongPress = onContinueWatchingLongPress,
                         disintegrationRequest = continueWatchingDisintegrationRequest,
                     )
                     items(
-                        count = 3,
+                        count = if (showsCatalogRows) 3 else 0,
                         key = { "home_skeleton_$it" },
                         contentType = { "skeleton" },
                     ) {
@@ -1064,6 +1078,8 @@ fun HomeScreen(
                         sectionPadding = homeSectionPadding,
                         layout = continueWatchingLayout,
                         continueWatchingListState = continueWatchingListState,
+                        continueWatchingShowsListState = continueWatchingShowsListState,
+                        splitMoviesAndShows = contentFilter == HomeContentFilter.All,
                         upcomingListState = upcomingListState,
                         onItemClick = onContinueWatchingClick,
                         onItemLongPress = onContinueWatchingLongPress,
@@ -1134,14 +1150,20 @@ fun HomeScreen(
                                     horizontal = if (isDesktop) homeSectionPadding else 16.dp,
                                 ),
                                 title = stringResource(
-                                    if (loadFailed) {
-                                        Res.string.home_load_failed_title
-                                    } else {
-                                        Res.string.home_empty_no_rows_title
+                                    when {
+                                        loadFailed -> Res.string.home_load_failed_title
+                                        contentFilter != HomeContentFilter.All -> Res.string.home_browse_empty_title
+                                        else -> Res.string.home_empty_no_rows_title
                                     },
                                 ),
                                 message = homeUiState.errorMessage
-                                    ?: stringResource(Res.string.home_empty_no_rows_message),
+                                    ?: stringResource(
+                                        if (contentFilter != HomeContentFilter.All) {
+                                            Res.string.home_browse_empty_message
+                                        } else {
+                                            Res.string.home_empty_no_rows_message
+                                        },
+                                    ),
                                 actionLabel = if (loadFailed) stringResource(Res.string.action_retry) else null,
                                 onActionClick = if (loadFailed) {
                                     {
@@ -1165,6 +1187,8 @@ fun HomeScreen(
                         sectionPadding = homeSectionPadding,
                         layout = continueWatchingLayout,
                         continueWatchingListState = continueWatchingListState,
+                        continueWatchingShowsListState = continueWatchingShowsListState,
+                        splitMoviesAndShows = contentFilter == HomeContentFilter.All,
                         upcomingListState = upcomingListState,
                         onItemClick = onContinueWatchingClick,
                         onItemLongPress = onContinueWatchingLongPress,
@@ -1229,6 +1253,8 @@ private fun LazyListScope.homeContinueWatchingSections(
     sectionPadding: Dp,
     layout: ContinueWatchingLayout,
     continueWatchingListState: LazyListState,
+    continueWatchingShowsListState: LazyListState,
+    splitMoviesAndShows: Boolean,
     upcomingListState: LazyListState,
     onItemClick: ((ContinueWatchingItem) -> Unit)?,
     onItemLongPress: ((ContinueWatchingItem) -> Unit)?,
@@ -1236,18 +1262,35 @@ private fun LazyListScope.homeContinueWatchingSections(
 ) {
     if (!preferences.isVisible) return
 
-    if (continueWatchingItems.isNotEmpty()) {
-        item(key = HOME_CONTINUE_WATCHING_SECTION_KEY, contentType = "continue_watching") {
+    // Home mixes every type, so it gets one row for films and one for shows (anime series count as shows).
+    val (movieItems, showItems) = if (splitMoviesAndShows) {
+        continueWatchingItems.partition { item -> item.parentMetaType.equals("movie", ignoreCase = true) }
+    } else {
+        continueWatchingItems to emptyList()
+    }
+    val rows = listOf(
+        Triple(HOME_CONTINUE_WATCHING_SECTION_KEY, movieItems, continueWatchingListState),
+        Triple(HOME_CONTINUE_WATCHING_SHOWS_SECTION_KEY, showItems, continueWatchingShowsListState),
+    )
+    rows.forEach { (key, items, listState) ->
+        if (items.isEmpty()) return@forEach
+        item(key = key, contentType = "continue_watching") {
             HomeContinueWatchingSection(
-                items = continueWatchingItems,
+                items = items,
                 dataSourceKey = dataSourceKey,
                 style = preferences.style,
                 useEpisodeThumbnails = preferences.useEpisodeThumbnails,
                 blurNextUp = preferences.blurNextUp,
                 modifier = Modifier.padding(bottom = 12.dp),
+                title = when {
+                    !splitMoviesAndShows -> null
+                    key == HOME_CONTINUE_WATCHING_SHOWS_SECTION_KEY ->
+                        stringResource(Res.string.home_continue_watching_shows_title)
+                    else -> stringResource(Res.string.home_continue_watching_movies_title)
+                },
                 sectionPadding = sectionPadding,
                 layout = layout,
-                listState = continueWatchingListState,
+                listState = listState,
                 onItemClick = onItemClick,
                 onItemLongPress = onItemLongPress,
                 disintegrationRequest = disintegrationRequest,
@@ -1278,6 +1321,7 @@ private fun LazyListScope.homeContinueWatchingSections(
 
 private const val HOME_CATALOG_PREVIEW_LIMIT = 18
 private const val HOME_CONTINUE_WATCHING_SECTION_KEY = "home_continue_watching"
+private const val HOME_CONTINUE_WATCHING_SHOWS_SECTION_KEY = "home_continue_watching_shows"
 private const val HOME_UPCOMING_SECTION_KEY = "home_upcoming"
 internal const val HomeContinueWatchingMaxRecentProgressItems = 300
 internal const val HomeNextUpInitialResolutionLimit = 32

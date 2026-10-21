@@ -123,6 +123,7 @@ object WatchedRepository {
     private const val watchedDeltaOperationUpsert = "upsert"
     private const val watchedDeltaOperationDelete = "delete"
     private const val watchedDiagnosticSampleLimit = 10
+    private const val recentNuvioSnapshotWindowMs = 10 * 60 * 1000L
 
     private val accountScopeLock = SynchronizedObject()
     private var accountScopeJob: Job = SupervisorJob()
@@ -154,6 +155,9 @@ object WatchedRepository {
     private var providersLoadedFromRemote: MutableSet<TrackingProviderId> = mutableSetOf()
     private var lastSuccessfulPushEpochMs: Long = 0L
     private var deltaCursorEventId: Long = 0L
+    // Startup asks for a full snapshot from two places (source activation and the profile sync); a large history
+    // makes each one megabytes, so a second request shortly after a good snapshot only pulls changes.
+    private var lastNuvioSnapshot: Pair<Int, Long>? = null
     private var deltaInitialized: Boolean = false
     internal var syncAdapter: WatchedSyncAdapter = SupabaseWatchedSyncAdapter
     private var extraKeysObserverJob: Job? = null
@@ -210,6 +214,7 @@ object WatchedRepository {
         lastSuccessfulPushEpochMs = 0L
         deltaCursorEventId = 0L
         deltaInitialized = false
+        lastNuvioSnapshot = null
         _fullyWatchedSeriesKeys.value = emptySet()
         _uiState.value = WatchedUiState()
     }
@@ -406,7 +411,7 @@ object WatchedRepository {
                     profileId = profileId,
                     resetDeltaState = true,
                 )
-            } ?: if (forceSnapshot) {
+            } ?: if (forceSnapshot && !hasRecentNuvioSnapshot(profileId)) {
                 refreshNuvioSnapshot(
                     operation = operation,
                     profileId = profileId,
@@ -448,9 +453,16 @@ object WatchedRepository {
         if (cursorBeforeSnapshot != null) {
             deltaCursorEventId = cursorBeforeSnapshot
             deltaInitialized = true
+            lastNuvioSnapshot = profileId to WatchedClock.nowEpochMs()
             persist()
         }
         return true
+    }
+
+    private fun hasRecentNuvioSnapshot(profileId: Int): Boolean {
+        val (snapshotProfileId, snapshotAtMs) = lastNuvioSnapshot ?: return false
+        return deltaInitialized && snapshotProfileId == profileId &&
+            WatchedClock.nowEpochMs() - snapshotAtMs < recentNuvioSnapshotWindowMs
     }
 
     private suspend fun pullSnapshotFromAdapter(

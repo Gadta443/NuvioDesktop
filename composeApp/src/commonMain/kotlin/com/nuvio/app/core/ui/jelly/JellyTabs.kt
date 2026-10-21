@@ -144,6 +144,10 @@ internal fun JellyTabTargets(
     }
 }
 
+/** Label style of horizontal (desktop) tabs. The desktop bar measures labels with it to size its slots. */
+internal val JellyHorizontalLabelStyle: TextStyle
+    @Composable get() = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium)
+
 @Composable
 private fun JellyTabContent(
     label: String,
@@ -156,7 +160,7 @@ private fun JellyTabContent(
     icon: @Composable () -> Unit,
 ) {
     val labelStyle = if (horizontal) {
-        MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium)
+        JellyHorizontalLabelStyle
     } else {
         TextStyle(
             fontSize = if (compactSize) 12.sp else 13.sp,

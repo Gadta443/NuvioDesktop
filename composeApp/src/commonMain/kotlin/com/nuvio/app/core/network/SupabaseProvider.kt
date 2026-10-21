@@ -12,6 +12,7 @@ import io.github.jan.supabase.realtime.websocket.KtorRealtimeWebsocketFactory
 import io.github.jan.supabase.storage.Storage
 import io.github.jan.supabase.supabaseJson
 import io.ktor.client.plugins.HttpRequestRetry
+import io.ktor.client.plugins.compression.ContentEncoding
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.websocket.WebSockets
 import io.ktor.http.HttpHeaders
@@ -105,6 +106,10 @@ object SupabaseProvider {
                 }
                 defaultRequest {
                     headers.append(HttpHeaders.UserAgent, userAgent)
+                }
+                // History and settings pulls are large JSON; compressed they cross the long link to the server ~8x faster.
+                install(ContentEncoding) {
+                    gzip()
                 }
                 install(WebSockets) {
                     contentConverter = KotlinxWebsocketSerializationConverter(supabaseJson)

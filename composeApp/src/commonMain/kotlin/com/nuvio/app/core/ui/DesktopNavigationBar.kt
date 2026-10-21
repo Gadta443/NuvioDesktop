@@ -24,8 +24,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.jelly.JellyHorizontalLabelStyle
 import com.nuvio.app.core.ui.jelly.JellyNavigationBar
 import com.nuvio.app.features.settings.NavBarStyle
 import dev.chrisbanes.haze.HazeState
@@ -35,6 +38,7 @@ import dev.chrisbanes.haze.hazeEffect
 internal fun DesktopNavigationBar(
     items: List<FloatingNavigationItem>,
     modifier: Modifier = Modifier,
+    isHomeSelected: Boolean = items.firstOrNull()?.selected == true,
     scrollState: NuvioNavBarScrollState? = null,
     hazeState: HazeState? = null,
     contentPadding: PaddingValues = PaddingValues(top = 10.dp, bottom = 8.dp),
@@ -45,9 +49,21 @@ internal fun DesktopNavigationBar(
     glowEnabled: Boolean = true,
 ) {
     if (items.isEmpty()) return
+    val textMeasurer = rememberTextMeasurer()
+    val labelStyle = JellyHorizontalLabelStyle
+    val density = LocalDensity.current
+    val labels = items.map(FloatingNavigationItem::label)
+    // Slots share one width, so size them for the widest label. A horizontal tab spends 22dp of its slot on
+    // padding and the icon gap (vs. the 20dp in trackWidth), plus 2dp so measurement rounding never ellipsizes.
+    val labelRoom = remember(labels, labelStyle, density) {
+        with(density) {
+            labels.maxOf { label ->
+                textMeasurer.measure(label, labelStyle, maxLines = 1, softWrap = false).size.width
+            }.toDp()
+        }.plus(4.dp).coerceAtLeast(64.dp)
+    }
     val interactionSource = remember { MutableInteractionSource() }
     val isHovered by interactionSource.collectIsHoveredAsState()
-    val isHomeSelected = items.first().selected
     val isSettingsSelected = items.last().selected
     val scrollOffset = scrollState?.totalScrollOffset ?: 0f
     val isScrolledAwayFromTop = scrollOffset > if (isSettingsSelected) 70f else 35f
@@ -83,7 +99,7 @@ internal fun DesktopNavigationBar(
             viewportWidth > 1600.dp -> 30.dp
             else -> 28.dp
         }
-        val trackWidth = ((iconSize + 20.dp + 64.dp * labelFraction) * items.size + 8.dp).coerceAtMost(maxWidth)
+        val trackWidth = ((iconSize + 20.dp + labelRoom * labelFraction) * items.size + 8.dp).coerceAtMost(maxWidth)
         JellyNavigationBar(
             items = items,
             labelFraction = labelFraction,

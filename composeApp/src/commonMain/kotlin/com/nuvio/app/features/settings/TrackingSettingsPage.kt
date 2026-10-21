@@ -62,6 +62,7 @@ import nuvio.composeapp.generated.resources.settings_tracking_source_fallback
 import nuvio.composeapp.generated.resources.settings_tracking_tmdb_recommendations_description
 import nuvio.composeapp.generated.resources.settings_tracking_trakt_library_description
 import nuvio.composeapp.generated.resources.settings_tracking_trakt_progress_description
+import nuvio.composeapp.generated.resources.settings_tracking_nuvio_continue_watching_subtitle
 import nuvio.composeapp.generated.resources.settings_tracking_trakt_progress_required
 import nuvio.composeapp.generated.resources.settings_tracking_trakt_recommendations_description
 import nuvio.composeapp.generated.resources.settings_tracking_viewing_discovery
@@ -356,6 +357,8 @@ private fun TrackingViewingAndDiscovery(
     var activePickerName by rememberSaveable { mutableStateOf<String?>(null) }
     val activePicker = activePickerName?.let(TrackingViewingPicker::valueOf)
     val traktProgressActive = traktConnected && settingsUiState.watchProgressSource == WatchProgressSource.TRAKT
+    val nuvioProgressActive = settingsUiState.watchProgressSource == WatchProgressSource.NUVIO_SYNC ||
+        (settingsUiState.watchProgressSource == WatchProgressSource.TRAKT && !traktConnected)
     val connectTraktFirst = stringResource(
         Res.string.settings_tracking_connect_first,
         TrackingBrand.TRAKT.displayName,
@@ -365,11 +368,14 @@ private fun TrackingViewingAndDiscovery(
         TrackingPreferenceActionRow(
             title = stringResource(Res.string.trakt_continue_watching_window),
             description = stringResource(
-                if (traktProgressActive) Res.string.trakt_continue_watching_subtitle
-                else Res.string.settings_tracking_trakt_progress_required,
+                when {
+                    traktProgressActive -> Res.string.trakt_continue_watching_subtitle
+                    nuvioProgressActive -> Res.string.settings_tracking_nuvio_continue_watching_subtitle
+                    else -> Res.string.settings_tracking_trakt_progress_required
+                },
             ),
             value = continueWatchingDaysCapLabel(settingsUiState.continueWatchingDaysCap),
-            enabled = traktProgressActive,
+            enabled = traktProgressActive || nuvioProgressActive,
             isTablet = isTablet,
             onClick = { activePickerName = TrackingViewingPicker.CONTINUE_WATCHING.name },
         )

@@ -35,7 +35,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -102,14 +101,22 @@ import dev.chrisbanes.haze.hazeEffect
 import kotlinx.coroutines.flow.Flow
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.app_brand_name
+import nuvio.composeapp.generated.resources.compose_nav_anime
 import nuvio.composeapp.generated.resources.compose_nav_home
 import nuvio.composeapp.generated.resources.compose_nav_library
+import nuvio.composeapp.generated.resources.compose_nav_movies
 import nuvio.composeapp.generated.resources.compose_nav_profile
 import nuvio.composeapp.generated.resources.compose_nav_search
 import nuvio.composeapp.generated.resources.compose_nav_settings
+import nuvio.composeapp.generated.resources.compose_nav_tv_shows
 import nuvio.composeapp.generated.resources.compose_settings_page_root
+import nuvio.composeapp.generated.resources.sidebar_anime
+import nuvio.composeapp.generated.resources.sidebar_home
 import nuvio.composeapp.generated.resources.sidebar_library
+import nuvio.composeapp.generated.resources.sidebar_movies
 import nuvio.composeapp.generated.resources.sidebar_search
+import nuvio.composeapp.generated.resources.sidebar_settings
+import nuvio.composeapp.generated.resources.sidebar_tv_shows
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
@@ -249,6 +256,27 @@ internal fun AppTabHost(
                         continueWatchingDisintegrationRequest = state.continueWatchingDisintegrationRequest,
                         onFolderClick = actions.onFolderClick,
                         onFirstCatalogRendered = actions.onInitialHomeContentRendered,
+                    )
+                }
+            }
+
+            AppScreenTab.Movies,
+            AppScreenTab.TvShows,
+            AppScreenTab.Anime,
+            -> {
+                key(state.homeContentGeneration) {
+                    HomeScreen(
+                        modifier = Modifier.fillMaxSize(),
+                        tab = tab,
+                        contentFilter = requireNotNull(tab.browseFilter),
+                        topChromePadding = state.topChromePadding,
+                        scrollToTopRequests = requests.homeScrollToTopRequests,
+                        onCatalogClick = actions.onCatalogClick,
+                        onPosterClick = actions.onPosterClick,
+                        onPosterLongClick = actions.onPosterLongClick,
+                        onContinueWatchingClick = actions.onContinueWatchingClick,
+                        onContinueWatchingLongPress = actions.onContinueWatchingLongPress,
+                        continueWatchingDisintegrationRequest = state.continueWatchingDisintegrationRequest,
                     )
                 }
             }
@@ -828,8 +856,47 @@ internal fun DesktopHoverSidebar(
                     onClick = { selectTab(AppScreenTab.Home) },
                 ) { color ->
                     Icon(
-                        imageVector = Icons.Filled.Home,
+                        painter = painterResource(Res.drawable.sidebar_home),
                         contentDescription = stringResource(Res.string.compose_nav_home),
+                        modifier = Modifier.size(DesktopSidebarIconSize),
+                        tint = color,
+                    )
+                }
+                DesktopSidebarItem(
+                    label = stringResource(Res.string.compose_nav_movies),
+                    selected = selectedTab == AppScreenTab.Movies,
+                    expanded = sidebarExpanded,
+                    onClick = { selectTab(AppScreenTab.Movies) },
+                ) { color ->
+                    Icon(
+                        painter = painterResource(Res.drawable.sidebar_movies),
+                        contentDescription = stringResource(Res.string.compose_nav_movies),
+                        modifier = Modifier.size(DesktopSidebarIconSize),
+                        tint = color,
+                    )
+                }
+                DesktopSidebarItem(
+                    label = stringResource(Res.string.compose_nav_tv_shows),
+                    selected = selectedTab == AppScreenTab.TvShows,
+                    expanded = sidebarExpanded,
+                    onClick = { selectTab(AppScreenTab.TvShows) },
+                ) { color ->
+                    Icon(
+                        painter = painterResource(Res.drawable.sidebar_tv_shows),
+                        contentDescription = stringResource(Res.string.compose_nav_tv_shows),
+                        modifier = Modifier.size(DesktopSidebarIconSize),
+                        tint = color,
+                    )
+                }
+                DesktopSidebarItem(
+                    label = stringResource(Res.string.compose_nav_anime),
+                    selected = selectedTab == AppScreenTab.Anime,
+                    expanded = sidebarExpanded,
+                    onClick = { selectTab(AppScreenTab.Anime) },
+                ) { color ->
+                    Icon(
+                        painter = painterResource(Res.drawable.sidebar_anime),
+                        contentDescription = stringResource(Res.string.compose_nav_anime),
                         modifier = Modifier.size(DesktopSidebarIconSize),
                         tint = color,
                     )
@@ -867,7 +934,7 @@ internal fun DesktopHoverSidebar(
                     onClick = { selectTab(AppScreenTab.Settings) },
                 ) { color ->
                     Icon(
-                        imageVector = Icons.Rounded.Settings,
+                        painter = painterResource(Res.drawable.sidebar_settings),
                         contentDescription = stringResource(Res.string.compose_settings_page_root),
                         modifier = Modifier.size(DesktopSidebarIconSize),
                         tint = color,

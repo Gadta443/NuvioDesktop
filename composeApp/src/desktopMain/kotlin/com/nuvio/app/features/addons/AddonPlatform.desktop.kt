@@ -10,6 +10,7 @@ import kotlinx.serialization.json.Json
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.network_empty_response_body
 import nuvio.composeapp.generated.resources.network_request_failed_http
+import okhttp3.Cache
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -45,6 +46,18 @@ internal actual object AddonStorage {
 
 private val desktopHttpClient = OkHttpClient.Builder()
     .dns(DesktopIPv4FirstDns())
+    // Addons mark catalogs and details cacheable for hours; reusing them makes relaunches near-instant.
+    .cache(Cache(DesktopStorage.cacheDir.resolve("http").toFile(), 100L * 1024 * 1024))
+    .addInterceptor { chain ->
+        // Stream and subtitle links can expire (debrid), so those answers are never stored.
+        val request = chain.request()
+        val path = request.url.encodedPath
+        if ("/stream/" in path || "/subtitles/" in path) {
+            chain.proceed(request.newBuilder().header("Cache-Control", "no-store").build())
+        } else {
+            chain.proceed(request)
+        }
+    }
     .connectTimeout(60, TimeUnit.SECONDS)
     .readTimeout(60, TimeUnit.SECONDS)
     .writeTimeout(60, TimeUnit.SECONDS)

@@ -139,6 +139,7 @@ import com.nuvio.app.features.shuffle.shufflePrimaryAction
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.streams.rememberPlaybackAvailability
 import com.nuvio.app.features.streams.StreamAutoPlayPolicy
+import com.nuvio.app.features.streams.StreamPrefetch
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.tmdb.TmdbService
 import com.nuvio.app.features.tmdb.originalTmdbImageUrl
@@ -821,6 +822,9 @@ fun MetaDetailsScreen(
                     seasonNumber = seriesAction?.seasonNumber,
                     episodeNumber = seriesAction?.episodeNumber,
                 )
+                LaunchedEffect(meta.type, primaryVideoId, isPrimaryPlayEnabled, shufflePoolEmpty) {
+                    if (isPrimaryPlayEnabled && !shufflePoolEmpty) StreamPrefetch.prefetch(meta.type, primaryVideoId)
+                }
                 val playText = stringResource(Res.string.action_play)
                 val resumeText = stringResource(Res.string.action_resume)
                 val chooseEpisodesText = stringResource(Res.string.shuffle_change_selection)

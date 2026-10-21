@@ -40,6 +40,7 @@ data class HomeCatalogSection(
     val items: List<MetaPreview>,
     val availableItemCount: Int = items.size,
     val hasMore: Boolean = false,
+    val contentFilter: HomeContentFilter = HomeContentFilter.All,
 )
 
 fun HomeCatalogSection.canOpenCatalog(previewLimit: Int): Boolean =
@@ -50,6 +51,7 @@ data class HomeUiState(
     val heroItems: List<MetaPreview> = emptyList(),
     val sections: List<HomeCatalogSection> = emptyList(),
     val errorMessage: String? = null,
+    val browseHeroItems: Map<HomeContentFilter, List<MetaPreview>> = emptyMap(),
 )
 
 internal fun shouldShowInitialHomeLoading(

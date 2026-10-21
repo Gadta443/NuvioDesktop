@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
+import io.github.jan.supabase.exceptions.RestException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -102,6 +103,10 @@ object MemberAccessRepository {
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
+                if (error.isMissingRemoteFunction()) {
+                    // The server has no memberships (self-hosted): that's an answer, not a failure to retry.
+                    return MemberAccess.None
+                }
                 if (attempt == RetryDelaysMs.size) {
                     log.w(error) { "Unable to verify supporter access; retaining cached access" }
                     return null
@@ -167,3 +172,6 @@ private data class StoredMemberAccess(
     val tier: String? = null,
     val entitlements: Set<String> = emptySet(),
 )
+
+private fun Throwable.isMissingRemoteFunction(): Boolean =
+    generateSequence(this) { it.cause }.filterIsInstance<RestException>().any { it.statusCode == 404 }

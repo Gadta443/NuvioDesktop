@@ -426,7 +426,12 @@ internal fun MainAppContent(
         }
 
         when (tab) {
-            AppScreenTab.Home -> homeScrollToTopRequests.tryEmit(Unit)
+            // Only the visible tab collects, so the browse tabs can share Home's scroll-to-top stream.
+            AppScreenTab.Home,
+            AppScreenTab.Movies,
+            AppScreenTab.TvShows,
+            AppScreenTab.Anime,
+            -> homeScrollToTopRequests.tryEmit(Unit)
             AppScreenTab.Search -> {
                 searchFocusRequestCount++
                 searchScrollToTopRequests.tryEmit(Unit)

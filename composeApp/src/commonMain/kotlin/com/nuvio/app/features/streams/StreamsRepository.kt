@@ -473,10 +473,11 @@ object StreamsRepository {
 
                     val displayName = addon.addonName
                     val group = runCatchingUnlessCancelled {
-                        val payload = fetchAddonResponseText(
-                            url = url,
-                            forceRefresh = forceRefresh,
-                        )
+                        val payload = (if (forceRefresh) null else StreamPrefetch.take(url))
+                            ?: fetchAddonResponseText(
+                                url = url,
+                                forceRefresh = forceRefresh,
+                            )
                         StreamParser.parse(
                             payload = payload,
                             addonName = displayName,

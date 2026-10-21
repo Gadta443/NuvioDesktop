@@ -1,0 +1,69 @@
+package com.nuvio.app.features.home
+
+import com.nuvio.app.features.watchprogress.ContinueWatchingItem
+import com.nuvio.app.features.watchprogress.isSeriesTypeForContinueWatching
+
+/**
+ * Which browse tab a home catalog belongs to. [All] catalogs (e.g. live TV channels) only appear on Home.
+ */
+enum class HomeContentFilter {
+    All,
+    Movies,
+    TvShows,
+    Anime,
+}
+
+internal val HomeCatalogDefinition.contentFilter: HomeContentFilter
+    get() = homeContentFilterFor(
+        type = type,
+        labels = listOf(key, catalogName, addonName),
+    )
+
+/**
+ * Anime addons (Kitsu, MAL, AniList, ...) often publish their catalogs as plain `movie` / `series`,
+ * so anime is detected from the catalog type first and then from the addon/catalog naming.
+ */
+internal fun homeContentFilterFor(
+    type: String,
+    labels: List<String>,
+): HomeContentFilter {
+    val normalizedType = type.trim().lowercase()
+    val isAnime = normalizedType == "anime" ||
+        labels.any { label -> AnimeCatalogKeywords.any { keyword -> label.contains(keyword, ignoreCase = true) } }
+    return when {
+        isAnime -> HomeContentFilter.Anime
+        normalizedType == "movie" -> HomeContentFilter.Movies
+        normalizedType == "series" -> HomeContentFilter.TvShows
+        else -> HomeContentFilter.All
+    }
+}
+
+/** Home as a browse tab sees it: only that tab's catalog rows, and its own hero. */
+internal fun HomeUiState.forContentFilter(filter: HomeContentFilter): HomeUiState =
+    if (filter == HomeContentFilter.All) {
+        this
+    } else {
+        copy(
+            heroItems = browseHeroItems[filter].orEmpty(),
+            sections = sections.filter { section -> section.contentFilter == filter },
+        )
+    }
+
+internal fun ContinueWatchingItem.matches(filter: HomeContentFilter): Boolean =
+    filter == HomeContentFilter.All ||
+        homeContentFilterForContent(type = parentMetaType, contentId = parentMetaId) == filter
+
+/** Watched items carry no catalog, so anime is recognised by the anime-database ids (kitsu:, mal:, ...) instead. */
+internal fun homeContentFilterForContent(
+    type: String,
+    contentId: String,
+): HomeContentFilter = when {
+    type.equals("anime", ignoreCase = true) ||
+        AnimeContentIdPrefixes.any { prefix -> contentId.startsWith(prefix, ignoreCase = true) } -> HomeContentFilter.Anime
+    type.equals("movie", ignoreCase = true) -> HomeContentFilter.Movies
+    type.isSeriesTypeForContinueWatching() -> HomeContentFilter.TvShows
+    else -> HomeContentFilter.All
+}
+
+private val AnimeCatalogKeywords = listOf("anime", "kitsu", "anilist", "myanimelist", "crunchyroll")
+private val AnimeContentIdPrefixes = listOf("kitsu:", "mal:", "anilist:", "anidb:")

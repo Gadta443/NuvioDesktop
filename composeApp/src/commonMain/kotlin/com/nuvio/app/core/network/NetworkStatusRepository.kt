@@ -140,6 +140,8 @@ object NetworkStatusRepository {
             probeReachable(
                 url = url,
                 headers = mapOf("apikey" to ServerConfigurationRepository.active.value.publishableKey),
+                // The REST root answers GET with the whole API description (~70 KB); the status is all that's needed.
+                method = "HEAD",
             )
         }
         if (!supabaseReachable) {
@@ -155,11 +157,12 @@ object NetworkStatusRepository {
     private suspend fun probeReachable(
         url: String,
         headers: Map<String, String> = emptyMap(),
+        method: String = "GET",
     ): Boolean {
         val response = withTimeoutOrNull(REQUEST_TIMEOUT_MS) {
             runCatching {
                 httpRequestRaw(
-                    method = "GET",
+                    method = method,
                     url = url,
                     headers = headers,
                     body = "",

@@ -21,6 +21,8 @@ import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tracking.WatchProgressSource
 import com.nuvio.app.features.tracking.effectiveWatchProgressSource
 import com.nuvio.app.features.tracking.providerId
+import com.nuvio.app.features.trakt.TRAKT_CONTINUE_WATCHING_DAYS_CAP_ALL
+import com.nuvio.app.features.trakt.normalizeTraktContinueWatchingDaysCap
 import com.nuvio.app.features.watching.application.WatchingActions
 import com.nuvio.app.features.watching.sync.ProgressDeltaEvent
 import com.nuvio.app.features.watching.sync.ProgressSyncRecord
@@ -1709,7 +1711,14 @@ object WatchProgressRepository {
     fun activeProviderContinueWatchingCutoffEpochMs(
         daysCap: Int,
         nowEpochMs: Long,
-    ): Long? = activeProgressProvider()?.continueWatchingCutoffEpochMs(daysCap, nowEpochMs)
+    ): Long? {
+        activeProgressProvider()?.let { provider -> return provider.continueWatchingCutoffEpochMs(daysCap, nowEpochMs) }
+        // Nuvio sync has no provider policy: apply the same days window as Trakt so a large imported
+        // history doesn't turn every show ever watched into a next-up suggestion.
+        val normalizedDaysCap = normalizeTraktContinueWatchingDaysCap(daysCap)
+        if (normalizedDaysCap == TRAKT_CONTINUE_WATCHING_DAYS_CAP_ALL) return null
+        return nowEpochMs - normalizedDaysCap.toLong() * 24L * 60L * 60L * 1_000L
+    }
 
     fun shouldUseAsNextUpSeed(entry: WatchProgressEntry, nowEpochMs: Long): Boolean =
         activeProgressProvider()?.shouldUseAsNextUpSeed(entry, nowEpochMs)
