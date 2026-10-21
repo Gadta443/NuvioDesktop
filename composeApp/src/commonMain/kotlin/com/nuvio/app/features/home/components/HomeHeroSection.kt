@@ -69,6 +69,7 @@ import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.ui.heroStretchHeight
 import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.ui.heroStretchZoom
+import com.nuvio.app.core.ui.trackpadSwipe
 import com.nuvio.app.core.ui.ultrawideViewportProgress
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.tmdb.originalTmdbImageUrl
@@ -141,6 +142,9 @@ fun HomeHeroSection(
     val coroutineScope = rememberCoroutineScope()
     var pagerDragActive by remember { mutableStateOf(false) }
     val autoScrollPage = pagerState.settledPage
+    val onTrackpadSwipe: (Int) -> Unit = remember(pagerState, coroutineScope) {
+        { direction -> coroutineScope.launch { pagerState.animateScrollToPage(pagerState.currentPage + direction) } }
+    }
 
     LaunchedEffect(pagerState) {
         pagerState.scrollToPage(pagerState.currentPage)
@@ -173,6 +177,7 @@ fun HomeHeroSection(
                 coroutineScope = coroutineScope,
                 onDragActiveChange = { pagerDragActive = it },
             )
+            .trackpadSwipe(enabled = items.size > 1, onSwipe = onTrackpadSwipe)
             .then(
                 if (isDesktop) {
                     Modifier.graphicsLayer { clip = true }
