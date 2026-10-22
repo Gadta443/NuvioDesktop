@@ -18,8 +18,8 @@ actual object AppFeaturePolicy {
     actual val trailerPlaybackMode: TrailerPlaybackMode =
         if (isWindowsDesktop) TrailerPlaybackMode.EXTERNAL else TrailerPlaybackMode.IN_APP
     actual val heroTrailerPlaybackSupported: Boolean = !isWindowsDesktop
-    // Off in this fork: official releases would replace it. Updates are merged and installed by nuvio-update instead.
-    actual val inAppUpdaterEnabled: Boolean = false
+    // This fork updates only from Ray's own feed (signed by their Mac, see nuvio-update), never from official releases.
+    actual val inAppUpdaterEnabled: Boolean = com.nuvio.app.features.updater.RayUpdateConfig.FEED_URL.isNotBlank()
     actual val imdbRatingLogoEnabled: Boolean = true
     actual val mediaPlaybackForegroundServiceEnabled: Boolean = false
     actual val downloadForegroundServiceEnabled: Boolean = false

@@ -227,6 +227,21 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
             )
         }
 
+        // Ray's own update feed and the key its updates are signed with (local.properties; see nuvio-update).
+        outDir.resolve("com/nuvio/app/features/updater").apply {
+            mkdirs()
+            resolve("RayUpdateConfig.kt").writeText(
+                """
+                |package com.nuvio.app.features.updater
+                |
+                |object RayUpdateConfig {
+                |    const val FEED_URL = "${props.getProperty("NUVIO_UPDATE_FEED_URL", "").trim().trimEnd('/')}"
+                |    const val PUBLIC_KEY = "${props.getProperty("NUVIO_UPDATE_PUBLIC_KEY", "").trim()}"
+                |}
+                """.trimMargin()
+            )
+        }
+
         outDir.resolve("com/nuvio/app/features/settings").apply {
             mkdirs()
             resolve("CommunityConfig.kt").writeText(

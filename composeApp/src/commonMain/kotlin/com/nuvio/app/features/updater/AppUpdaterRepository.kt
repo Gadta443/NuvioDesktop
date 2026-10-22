@@ -65,9 +65,16 @@ internal object AppUpdaterRepository {
 
     suspend fun getLatestChannelUpdate(channel: UpdateChannel): Result<AppUpdate> = runCatching {
         val source = AppUpdaterPlatform.releaseSource
+        // Ray's build: only their own feed (a release list in GitHub's format), where every build counts.
+        val feed = RayUpdateConfig.FEED_URL
+        val feedChannel = if (feed.isNotBlank()) UpdateChannel.BETA else channel
         val response = httpRequestRaw(
             method = "GET",
-            url = "https://api.github.com/repos/${source.owner}/${source.repo}/${releasePath(channel)}",
+            url = if (feed.isNotBlank()) {
+                "$feed/releases.json"
+            } else {
+                "https://api.github.com/repos/${source.owner}/${source.repo}/${releasePath(channel)}"
+            },
             headers = mapOf(
                 "Accept" to "application/vnd.github+json",
                 "User-Agent" to source.userAgent,
@@ -81,7 +88,7 @@ internal object AppUpdaterRepository {
         }
         selectUpdate(
             responseBody = response.body,
-            channel = channel,
+            channel = feedChannel,
             supportedAbis = AppUpdaterPlatform.getSupportedAbis(),
             selector = AppUpdaterPlatform.assetSelector,
         )

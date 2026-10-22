@@ -17,7 +17,11 @@ import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
+import java.security.KeyFactory
+import java.security.Signature
+import java.security.spec.X509EncodedKeySpec
 import java.time.Duration
+import java.util.Base64
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
@@ -146,9 +150,67 @@ actual object AppUpdaterPlatform {
         val updateFile = File(path)
         check(updateFile.exists()) { runBlocking { getString(Res.string.updates_downloaded_file_missing) } }
 
-        launchInstaller(updateFile)
+        if (currentOs == DesktopUpdaterOs.MACOS && RayUpdateConfig.FEED_URL.isNotBlank()) {
+            installRayMacUpdate(updateFile)
+        } else {
+            launchInstaller(updateFile)
+        }
         scheduleAppExit()
     }
+
+    /**
+     * Ray's Mac updates: a zipped Nuvio.app from their own feed, installed only if its signature (made on Ray's Mac,
+     * see nuvio-update/SignUpdate.java) matches the key built into this app. Once this app has quit, a small script
+     * swaps the bundle (the old one is kept in NuvioUpdater/previous) and opens the new one.
+     */
+    private fun installRayMacUpdate(updateFile: File) {
+        val signature = desktopUpdaterHttpClient.send(
+            HttpRequest.newBuilder().uri(URI("${RayUpdateConfig.FEED_URL}/${updateFile.name}.sig")).GET().build(),
+            HttpResponse.BodyHandlers.ofString(),
+        ).takeIf { it.statusCode() in 200..299 }?.body()?.trim()
+        check(signature != null && verifiesRaySignature(updateFile, signature)) {
+            "This update isn't signed by your Mac, so it wasn't installed."
+        }
+        val bundle = listOfNotNull(System.getProperty("jpackage.app-path"), System.getProperty("java.home"))
+            .firstNotNullOfOrNull { path -> generateSequence(File(path)) { it.parentFile }.firstOrNull { it.name.endsWith(".app") } }
+            ?: error("Couldn't find where Nuvio is installed.")
+        val script = File(updatesDir(), "install.sh")
+        script.writeText(
+            """
+            |#!/bin/bash
+            |pid=${'$'}1 zip=${'$'}2 app=${'$'}3
+            |while kill -0 "${'$'}pid" 2>/dev/null; do sleep 0.5; done
+            |stage=${'$'}(mktemp -d)
+            |/usr/bin/ditto -x -k "${'$'}zip" "${'$'}stage" && [ -d "${'$'}stage/Nuvio.app" ] || { open "${'$'}app"; exit 1; }
+            |previous="${'$'}HOME/Library/Application Support/NuvioUpdater/previous"
+            |mkdir -p "${'$'}previous" && rm -rf "${'$'}previous/Nuvio.app"
+            |mv "${'$'}app" "${'$'}previous/Nuvio.app" && mv "${'$'}stage/Nuvio.app" "${'$'}app"
+            |/usr/bin/xattr -dr com.apple.quarantine "${'$'}app" 2>/dev/null
+            |open "${'$'}app"
+            """.trimMargin()
+        )
+        ProcessBuilder(
+            "/usr/bin/nohup", "/bin/bash", script.absolutePath,
+            ProcessHandle.current().pid().toString(), updateFile.absolutePath, bundle.absolutePath,
+        ).redirectOutput(File(updatesDir(), "install.log")).redirectErrorStream(true).start()
+    }
+
+    private fun verifiesRaySignature(file: File, signature: String): Boolean = runCatching {
+        val key = KeyFactory.getInstance("Ed25519")
+            .generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(RayUpdateConfig.PUBLIC_KEY)))
+        Signature.getInstance("Ed25519").run {
+            initVerify(key)
+            file.inputStream().use { input ->
+                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    update(buffer, 0, read)
+                }
+            }
+            verify(Base64.getDecoder().decode(signature))
+        }
+    }.getOrDefault(false)
 
     private fun updatesDir(): File =
         File(DesktopStorage.rootDir.resolve("updates").also { it.createDirectories() }.toUri())
@@ -199,7 +261,8 @@ private enum class DesktopUpdaterOs {
                 fallbackNameFragments = listOf("universal", "all"),
             )
             MACOS -> AppUpdateAssetSelector(
-                fileExtensions = listOf(".dmg", ".pkg"),
+                // Ray's feed offers a zipped, signed Nuvio.app (see installRayMacUpdate).
+                fileExtensions = if (RayUpdateConfig.FEED_URL.isNotBlank()) listOf(".zip") else listOf(".dmg", ".pkg"),
                 preferredNameFragments = archFragments + listOf("macos", "mac", "darwin"),
                 fallbackNameFragments = listOf("universal", "all"),
             )

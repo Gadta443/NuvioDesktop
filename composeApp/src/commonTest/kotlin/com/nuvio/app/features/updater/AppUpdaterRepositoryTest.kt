@@ -3,6 +3,7 @@ package com.nuvio.app.features.updater
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class AppUpdaterRepositoryTest {
     @Test
@@ -74,6 +75,28 @@ class AppUpdaterRepositoryTest {
 
         assertEquals("desktop-preview", update?.tag)
         assertEquals("https://example.com/preview.dmg", update?.assetUrl)
+    }
+
+    @Test
+    fun raysFeedOffersTheSignedZipAndEachBuildIsNewer() {
+        val response = """[
+            {"tag_name": "0.1.32-alpha.ray.812", "prerelease": false, "assets": [
+                {"name": "nuvio-mac-0.1.32-alpha.ray.812-arm64.zip", "browser_download_url": "https://example.com/n.zip"},
+                {"name": "nuvio-mac-0.1.32-alpha.ray.812-arm64.zip.sig", "browser_download_url": "https://example.com/n.zip.sig"}]}
+        ]"""
+
+        val update = AppUpdaterRepository.selectUpdate(
+            responseBody = response,
+            channel = UpdateChannel.BETA,
+            supportedAbis = emptyList(),
+            selector = AppUpdateAssetSelector(fileExtensions = listOf(".zip")),
+        )
+
+        assertEquals("0.1.32-alpha.ray.812", update?.tag)
+        assertEquals("https://example.com/n.zip", update?.assetUrl)
+        assertTrue(VersionUtils.isRemoteNewer("0.1.32-alpha.ray.812", "0.1.32-alpha.ray.811"))
+        assertTrue(VersionUtils.isRemoteNewer("0.1.32-alpha.ray.812", "0.1.32-alpha"))
+        assertTrue(VersionUtils.isRemoteNewer("0.1.33-alpha.ray.820", "0.1.32-alpha.ray.812"))
     }
 
     @Test
