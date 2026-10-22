@@ -45,7 +45,7 @@ internal object SimklIdResolver {
     suspend fun resolveIds(source: String, id: String, contentTypeHint: String? = null): ResolvedIds? {
         val cacheKey = if (contentTypeHint != null) "$source:$id:$contentTypeHint" else "$source:$id"
         idsCache[cacheKey]?.let { return it }
-        if (SimklConfig.CLIENT_ID.isBlank()) return null
+        if (SimklConfig.CLIENT_ID.isBlank()) return ArmIdResolver.resolveIds(source, id).also { idsCache[cacheKey] = it }
 
         return try {
             val searchText = httpGetText("$SIMKL_API_BASE_URL/search/id?$source=$id&${commonParams()}")
@@ -121,7 +121,9 @@ internal object SimklIdResolver {
     suspend fun resolveEpisodeTvdb(source: String, id: String, episode: Int): Pair<Int, Int>? {
         val ids = resolveIds(source, id) ?: return null
         val entry = getEpisodeMapping(ids.simklId, ids.type).firstOrNull { it.animeEpisode == episode }
+        // Without Simkl's episode map (ARM), an anime entry's episodes are taken as its TVDB season's.
         return entry?.let { it.tvdbSeason to it.tvdbEpisode }
+            ?: ids.tvdbSeason?.takeIf { SimklConfig.CLIENT_ID.isBlank() }?.let { it to episode }
     }
 
     /**
@@ -133,6 +135,7 @@ internal object SimklIdResolver {
         season: Int,
         episode: Int
     ): ResolvedIds? {
+        if (SimklConfig.CLIENT_ID.isBlank()) return ArmIdResolver.resolveIdsForImdbSeason(imdbId, season)
         val base = resolveIds("imdb", imdbId) ?: return null
         if (base.type != "anime") return base
 
@@ -208,3 +211,60 @@ internal object SimklIdResolver {
 }
 
 private data class AnimeSeasonEntry(val simklId: Long, val tvdbSeason: Int)
+
+/**
+ * Anime ids from ARM (arm.haglund.dev, free, no key), for builds without a Simkl client id: MyAnimeList and AniList ids
+ * for AniSkip and Anime-Skip, and the TVDB season an anime entry covers.
+ */
+internal object ArmIdResolver {
+    private const val BASE = "https://arm.haglund.dev/api/v2"
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    private val imdbCache = HashMap<String, List<SimklIdResolver.ResolvedIds>>()
+
+    suspend fun resolveIds(source: String, id: String): SimklIdResolver.ResolvedIds? {
+        if (source == "imdb") return entriesForImdb(id).firstOrNull()
+        val armSource = when (source) {
+            "mal" -> "myanimelist"
+            "kitsu", "anilist", "anidb" -> source
+            else -> return null
+        }
+        return try {
+            entry(json.parseToJsonElement(httpGetText("$BASE/ids?source=$armSource&id=$id")).jsonObject)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** The entry for one TVDB season of a show (each anime season is its own MyAnimeList entry), else the first. */
+    suspend fun resolveIdsForImdbSeason(imdbId: String, season: Int): SimklIdResolver.ResolvedIds? {
+        val entries = entriesForImdb(imdbId)
+        return entries.firstOrNull { it.tvdbSeason == season } ?: entries.firstOrNull()
+    }
+
+    private suspend fun entriesForImdb(imdbId: String): List<SimklIdResolver.ResolvedIds> {
+        imdbCache[imdbId]?.let { return it }
+        return try {
+            json.parseToJsonElement(httpGetText("$BASE/imdb?id=$imdbId")).jsonArray
+                .mapNotNull { element -> entry(element.jsonObject) }
+                .also { imdbCache[imdbId] = it }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun entry(obj: JsonObject): SimklIdResolver.ResolvedIds? {
+        fun field(name: String) = obj[name]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() && it != "null" }
+        val mal = field("myanimelist")
+        val anilist = field("anilist")
+        if (mal == null && anilist == null) return null
+        return SimklIdResolver.ResolvedIds(
+            simklId = field("simkl")?.toLongOrNull() ?: 0L,
+            type = "anime",
+            mal = mal,
+            anilist = anilist,
+            kitsu = field("kitsu"),
+            imdb = field("imdb"),
+            tvdbSeason = field("thetvdb-season")?.toIntOrNull()?.takeIf { it > 0 },
+        )
+    }
+}
