@@ -567,5 +567,10 @@ private fun prioritizeDefinitions(
 ): List<HomeCatalogDefinition> =
     definitions
         .sortedBy { definition -> snapshot.preferences[definition.key]?.order ?: Int.MAX_VALUE }
-        .sortedByDescending { definition -> definition.isDesktopBanner } // the banner first, so it doesn't switch
+        // The banner first, so it doesn't switch; then, on desktop, Home's own rows before the browse tabs' (which
+        // otherwise come first in settings order and keep the first screen waiting several batches).
+        .sortedWith(
+            compareByDescending<HomeCatalogDefinition> { definition -> definition.isDesktopBanner }
+                .thenByDescending { definition -> isDesktop && definition.contentFilter == HomeContentFilter.All },
+        )
         .filter { definition -> definition.isNeeded(snapshot) }
