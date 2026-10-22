@@ -317,6 +317,20 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
         }
     }
 
+    // The automatic pick waits for the video to start; meanwhile fetch what it's likely to choose: the first addon
+    // subtitle in each preferred language.
+    LaunchedEffect(playerController, addonSubtitles) {
+        val controller = playerController ?: return@LaunchedEffect
+        resolvePreferredSubtitleLanguageTargets(
+            preferredSubtitleLanguage = playerSettingsUiState.preferredSubtitleLanguage,
+            secondaryPreferredSubtitleLanguage = playerSettingsUiState.secondaryPreferredSubtitleLanguage,
+            deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
+        ).take(2).forEach { target ->
+            addonSubtitles.firstOrNull { subtitle -> SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, target) }
+                ?.let { subtitle -> controller.prefetchSubtitleUri(subtitle.url) }
+        }
+    }
+
     LaunchedEffect(
         playerController,
         playerControllerSourceUrl,

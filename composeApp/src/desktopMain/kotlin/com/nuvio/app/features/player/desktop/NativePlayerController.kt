@@ -89,6 +89,7 @@ internal class NativePlayerController(
 
     @Volatile
     private var handle: Long = 0L
+    private val subtitleRequests = java.util.concurrent.atomic.AtomicInteger()
 
     /** Native teardown of the previous player, if one is still running. */
     @Volatile
@@ -1030,6 +1031,7 @@ internal class NativePlayerController(
     }
 
     override fun selectSubtitleTrack(index: Int) {
+        subtitleRequests.incrementAndGet()  // a subtitle file still downloading must not replace this choice
         val current = handle.takeIf { it != 0L } ?: return
         if (index < 0) {
             log.d { "selectSubtitleTrack off handle=$current" }
@@ -1046,20 +1048,29 @@ internal class NativePlayerController(
         applyPendingSubtitleSettings()
     }
 
+    /** Subtitle files load from the app's own copy (see [DesktopSubtitleFiles]); only the newest request is applied. */
     override fun setSubtitleUri(url: String) {
         log.d { "setSubtitleUri ${url.toPlaybackLogKey()} handle=$handle" }
-        handle.takeIf { it != 0L }?.let { current ->
-            NativePlayerBridge.clearExternalSubtitles(current)
-            NativePlayerBridge.addSubtitleUrl(current, url)
+        val current = handle.takeIf { it != 0L } ?: return
+        val request = subtitleRequests.incrementAndGet()
+        NativePlayerBridge.clearExternalSubtitles(current)
+        DesktopSubtitleFiles.whenReady(url) { source ->
+            if (subtitleRequests.get() == request && handle == current) {
+                NativePlayerBridge.addSubtitleUrl(current, source)
+            }
         }
     }
 
+    override fun prefetchSubtitleUri(url: String) = DesktopSubtitleFiles.prefetch(url)
+
     override fun clearExternalSubtitle() {
+        subtitleRequests.incrementAndGet()
         log.d { "clearExternalSubtitle handle=$handle" }
         handle.takeIf { it != 0L }?.let(NativePlayerBridge::clearExternalSubtitles)
     }
 
     override fun clearExternalSubtitleAndSelect(trackIndex: Int) {
+        subtitleRequests.incrementAndGet()
         val current = handle.takeIf { it != 0L } ?: return
         val trackId = if (trackIndex < 0) {
             -1

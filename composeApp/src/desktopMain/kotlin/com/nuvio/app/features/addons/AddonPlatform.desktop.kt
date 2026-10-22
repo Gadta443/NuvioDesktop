@@ -254,3 +254,16 @@ private fun readResponseBody(body: ResponseBody?): String {
         String(bytes, Charsets.UTF_8)
     }
 }
+
+/** Downloads `url` into `target`, written whole and then moved into place, over the shared (warm) connections. */
+internal suspend fun httpDownloadToFile(url: String, target: java.nio.file.Path) = withContext(Dispatchers.IO) {
+    desktopHttpClient.newCall(Request.Builder().url(url).build()).execute().use { response ->
+        check(response.isSuccessful) { "HTTP ${response.code}" }
+        val body = checkNotNull(response.body) { "empty response" }
+        val partial = target.resolveSibling("${target.fileName}.part")
+        body.byteStream().use { input ->
+            java.nio.file.Files.copy(input, partial, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        }
+        java.nio.file.Files.move(partial, target, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+    }
+}
