@@ -16,6 +16,9 @@ enum class HomeContentFilter {
 /** Ray's personal recommendations addon (served by Nuvio Plus): its rows belong on Home, whatever their type or name. */
 internal const val PersonalRecommendationsAddonId = "community.nuvioplus.foryou"
 
+/** Its Top Picks: on desktop they fill Home's banner, whether or not their own row is switched on. */
+internal const val PersonalBannerCatalogKey = "$PersonalRecommendationsAddonId:movie:foryou-top"
+
 internal val HomeCatalogDefinition.contentFilter: HomeContentFilter
     get() = if (key.startsWith("$PersonalRecommendationsAddonId:")) {
         HomeContentFilter.All

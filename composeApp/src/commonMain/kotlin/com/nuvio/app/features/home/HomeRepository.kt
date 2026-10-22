@@ -246,12 +246,12 @@ object HomeRepository {
         } else {
             emptyMap()
         }
-        // On desktop, Home's banner shows its own first row (For You's Top Picks) in order, best first, or else mixes
-        // the tabs' banners (movie, show, anime, ...). On mobile (no browse tabs), and when there are no browse rows,
-        // it uses the hero sources picked in Homescreen settings.
+        // On desktop, Home's banner shows For You's Top Picks in order, best first (even with that row switched off),
+        // else Home's own first row, else mixes the tabs' banners (movie, show, anime, ...). On mobile (no browse
+        // tabs), and when there are no browse rows, it uses the hero sources picked in Homescreen settings.
         val homeRowHeroItems = if (isDesktop && snapshot.heroEnabled) {
-            enabledDefinitions
-                .firstOrNull { definition -> definition.contentFilter == HomeContentFilter.All }
+            (currentDefinitions.firstOrNull { definition -> definition.isDesktopBanner }
+                ?: enabledDefinitions.firstOrNull { definition -> definition.contentFilter == HomeContentFilter.All })
                 ?.let { definition -> cachedSections[definition.cacheKey] }
                 ?.withPosterOverlay()
                 ?.withReleaseFilter()
@@ -555,8 +555,11 @@ internal fun <T> List<List<T>>.interleaved(): List<T> {
 /** Rows that are switched off (and don't feed the banner) aren't shown, so they aren't fetched. */
 private fun HomeCatalogDefinition.isNeeded(snapshot: HomeCatalogSettingsSnapshot): Boolean {
     val preference = snapshot.preferences[key] ?: return true
-    return preference.enabled || (snapshot.heroEnabled && preference.heroSourceEnabled)
+    return preference.enabled || (snapshot.heroEnabled && (preference.heroSourceEnabled || isDesktopBanner))
 }
+
+private val HomeCatalogDefinition.isDesktopBanner: Boolean
+    get() = isDesktop && key == PersonalBannerCatalogKey
 
 private fun prioritizeDefinitions(
     definitions: List<HomeCatalogDefinition>,
@@ -564,4 +567,5 @@ private fun prioritizeDefinitions(
 ): List<HomeCatalogDefinition> =
     definitions
         .sortedBy { definition -> snapshot.preferences[definition.key]?.order ?: Int.MAX_VALUE }
+        .sortedByDescending { definition -> definition.isDesktopBanner } // the banner first, so it doesn't switch
         .filter { definition -> definition.isNeeded(snapshot) }
