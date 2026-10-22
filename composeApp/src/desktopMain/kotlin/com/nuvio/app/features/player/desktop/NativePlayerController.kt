@@ -20,6 +20,8 @@ import com.nuvio.app.features.player.PlayerPlaybackSnapshot
 import com.nuvio.app.features.player.PlayerResizeMode
 import com.nuvio.app.features.player.SUBTITLE_DELAY_MAX_MS
 import com.nuvio.app.features.player.findPreferredAudioTrackIndex
+import com.nuvio.app.features.player.DeviceLanguagePreferences
+import com.nuvio.app.features.player.resolvePreferredSubtitleLanguageTargets
 import com.nuvio.app.features.player.SUBTITLE_DELAY_MIN_MS
 import com.nuvio.app.features.player.SubtitleColorSwatches
 import com.nuvio.app.features.player.SubtitleOutlineColorSwatches
@@ -1062,6 +1064,32 @@ internal class NativePlayerController(
     }
 
     override fun prefetchSubtitleUri(url: String) = DesktopSubtitleFiles.prefetch(url)
+
+    /**
+     * Arrives as the player is created, while the file is still opening: mpv then picks a built-in subtitle in the
+     * preferred languages as it loads, the way the app would after it starts, but without a stall. The app's own pick
+     * finds that track already on. (Forced-only subtitles depend on the audio track, so the app keeps those.)
+     */
+    override fun applySubtitlePreferences(
+        preferredLanguage: String,
+        secondaryPreferredLanguage: String?,
+        useForcedSubtitles: Boolean,
+        autoSelectionApplied: Boolean,
+        hasActiveSubtitle: Boolean,
+        useCustomSubtitles: Boolean,
+    ) {
+        if (useForcedSubtitles || autoSelectionApplied || hasActiveSubtitle) return
+        val current = handle.takeIf { it != 0L } ?: return
+        val languages = resolvePreferredSubtitleLanguageTargets(
+            preferredSubtitleLanguage = preferredLanguage,
+            secondaryPreferredSubtitleLanguage = secondaryPreferredLanguage,
+            deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
+        ).flatMap { code ->  // tracks are tagged "en" or "eng"
+            listOfNotNull(code, runCatching { java.util.Locale(code).isO3Language }.getOrNull()?.takeIf { it.isNotBlank() })
+        }.distinct()
+        log.d { "subtitle languages ${languages.joinToString(",")} handle=$current" }
+        runCatching { NativePlayerBridge.setSubtitleLanguages(current, languages.joinToString(",")) }
+    }
 
     override fun clearExternalSubtitle() {
         subtitleRequests.incrementAndGet()

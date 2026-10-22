@@ -152,6 +152,7 @@ static constexpr double kMaxVolumePercent = 200.0;
 - (NSString *)subtitleTracksJson;
 - (void)selectAudioTrackId:(int)trackId;
 - (void)setAudioLanguages:(NSString *)languages;
+- (void)setSubtitleLanguages:(NSString *)languages;
 - (void)selectSubtitleTrackId:(int)trackId;
 - (void)addSubtitleUrl:(NSString *)url;
 - (void)removeExternalSubtitles;
@@ -2466,6 +2467,14 @@ static void nuvioMpvWakeup(void *ctx) {
     mpv_set_property_string(_mpv, "aid", "auto");
 }
 
+// Set as the file opens, so mpv picks a built-in subtitle track while loading. Switching one on later makes it
+// re-read the stream around the current position, a stall on a remote link.
+- (void)setSubtitleLanguages:(NSString *)languages {
+    if (!_mpv) return;
+    mpv_set_property_string(_mpv, "slang", languages.UTF8String);
+    mpv_set_property_string(_mpv, "subs-with-matching-audio", "yes");  // as the app: subtitles even for same-language audio
+}
+
 - (void)selectSubtitleTrackId:(int)trackId {
     if (!_mpv) return;
     if (trackId < 0) {
@@ -3611,6 +3620,21 @@ Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setAudioLanguages(
     NSString *value = [NSString stringWithUTF8String:jstringToString(env, languages).c_str()] ?: @"";
     runOnMainAsync(^{
         [player setAudioLanguages:value];
+    });
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_nuvio_app_features_player_desktop_NativePlayerBridge_setSubtitleLanguages(
+    JNIEnv *env,
+    jobject /* bridge */,
+    jlong handle,
+    jstring languages
+) {
+    if (handle == 0) return;
+    MpvWebPlayer *player = (__bridge MpvWebPlayer *)(void *)(intptr_t)handle;
+    NSString *value = [NSString stringWithUTF8String:jstringToString(env, languages).c_str()] ?: @"";
+    runOnMainAsync(^{
+        [player setSubtitleLanguages:value];
     });
 }
 
