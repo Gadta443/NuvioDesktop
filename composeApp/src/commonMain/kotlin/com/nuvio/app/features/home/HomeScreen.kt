@@ -245,6 +245,10 @@ fun HomeScreen(
         filterEntriesForContinueWatchingWindow(
             entries = visibleProviderEntries,
             cutoffEpochMs = continueWatchingCutoffEpochMs,
+            movieCutoffEpochMs = movieContinueWatchingCutoffEpochMs(
+                continueWatchingCutoffEpochMs,
+                WatchProgressClock.nowEpochMs(),
+            ),
         )
     }
 
@@ -1319,9 +1323,17 @@ internal fun planHomeNextUpResolutionCandidates(
 internal fun filterEntriesForContinueWatchingWindow(
     entries: List<WatchProgressEntry>,
     cutoffEpochMs: Long?,
-): List<WatchProgressEntry> = cutoffEpochMs
-    ?.let { cutoff -> entries.filter { entry -> entry.lastUpdatedEpochMs >= cutoff } }
-    ?: entries
+    movieCutoffEpochMs: Long?,
+): List<WatchProgressEntry> = entries.filter { entry ->
+    val cutoff = if (entry.contentType.equals("movie", ignoreCase = true)) movieCutoffEpochMs else cutoffEpochMs
+    cutoff == null || entry.lastUpdatedEpochMs >= cutoff
+}
+
+/** Ray's build: the days window is there to stop imported shows piling up, so half-watched movies stay longer. */
+internal const val MovieContinueWatchingDays = 180L
+
+internal fun movieContinueWatchingCutoffEpochMs(cutoffEpochMs: Long?, nowEpochMs: Long): Long? =
+    cutoffEpochMs?.let { minOf(it, nowEpochMs - MovieContinueWatchingDays * 24L * 60L * 60L * 1_000L) }
 
 internal fun filterHomeNextUpCandidatesForContinueWatchingWindow(
     candidates: List<CompletedSeriesCandidate>,

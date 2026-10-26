@@ -492,14 +492,39 @@ class HomeScreenTest {
         val filtered = filterEntriesForContinueWatchingWindow(
             entries = entries,
             cutoffEpochMs = 30L * MILLIS_PER_DAY,
+            movieCutoffEpochMs = 30L * MILLIS_PER_DAY,
         )
         val sourceWithoutCutoff = filterEntriesForContinueWatchingWindow(
             entries = entries,
             cutoffEpochMs = null,
+            movieCutoffEpochMs = null,
         )
 
         assertEquals(listOf("recent"), filtered.map(WatchProgressEntry::videoId))
         assertEquals(listOf("old", "recent"), sourceWithoutCutoff.map(WatchProgressEntry::videoId))
+    }
+
+    @Test
+    fun `half watched movies keep a longer continue watching window than shows`() {
+        val now = 400L * MILLIS_PER_DAY
+        val cutoff = now - 60L * MILLIS_PER_DAY
+        val oldMovie = progressEntry(
+            videoId = "old-movie",
+            title = "Old movie",
+            lastUpdatedEpochMs = now - 100L * MILLIS_PER_DAY,
+            seasonNumber = null,
+            episodeNumber = null,
+        ).copy(contentType = "movie")
+        val ancientMovie = oldMovie.copy(videoId = "ancient-movie", lastUpdatedEpochMs = now - 200L * MILLIS_PER_DAY)
+        val oldEpisode = oldMovie.copy(videoId = "old-episode", contentType = "series")
+
+        val result = filterEntriesForContinueWatchingWindow(
+            entries = listOf(oldMovie, ancientMovie, oldEpisode),
+            cutoffEpochMs = cutoff,
+            movieCutoffEpochMs = movieContinueWatchingCutoffEpochMs(cutoff, now),
+        )
+
+        assertEquals(listOf("old-movie"), result.map(WatchProgressEntry::videoId))
     }
 
     @Test
@@ -522,6 +547,7 @@ class HomeScreenTest {
         val result = filterEntriesForContinueWatchingWindow(
             entries = listOf(oldEntry, recentEntry),
             cutoffEpochMs = null,
+            movieCutoffEpochMs = null,
         )
 
         assertEquals(listOf("old", "recent"), result.map(WatchProgressEntry::videoId))
