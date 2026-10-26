@@ -528,32 +528,6 @@ class HomeScreenTest {
     }
 
     @Test
-    fun `channel entries are never included in continue watching window`() {
-        val channelEntry = progressEntry(
-            videoId = "channel-1",
-            title = "Live Channel",
-            lastUpdatedEpochMs = 1_000L,
-            seasonNumber = null,
-            episodeNumber = null,
-        ).copy(contentType = "channel")
-        val movieEntry = progressEntry(
-            videoId = "movie-1",
-            title = "Movie",
-            lastUpdatedEpochMs = 1_000L,
-            seasonNumber = null,
-            episodeNumber = null,
-        ).copy(contentType = "movie")
-
-        val result = filterEntriesForContinueWatchingWindow(
-            entries = listOf(channelEntry, movieEntry),
-            cutoffEpochMs = null,
-            movieCutoffEpochMs = null,
-        )
-
-        assertEquals(listOf("movie-1"), result.map(WatchProgressEntry::videoId))
-    }
-
-    @Test
     fun `provider without a continue watching cutoff keeps old progress`() {
         val oldEntry = progressEntry(
             videoId = "old",

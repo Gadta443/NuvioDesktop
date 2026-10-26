@@ -1257,9 +1257,6 @@ object WatchProgressRepository {
         persist: Boolean,
         syncRemote: Boolean,
     ) {
-        // Do not save watch progress for live channels (NuvioDesktop issue #752).
-        if (session.contentType.equals("channel", ignoreCase = true)) return
-
         val targetProfileId = session.profileId
         val positionMs = snapshot.positionMs.coerceAtLeast(0L)
         val durationMs = snapshot.durationMs.coerceAtLeast(0L)

@@ -431,7 +431,6 @@ internal fun MainAppContent(
             AppScreenTab.Movies,
             AppScreenTab.TvShows,
             AppScreenTab.Anime,
-            AppScreenTab.Live,
             -> homeScrollToTopRequests.tryEmit(Unit)
             AppScreenTab.Search -> {
                 searchFocusRequestCount++

@@ -1325,7 +1325,6 @@ internal fun filterEntriesForContinueWatchingWindow(
     cutoffEpochMs: Long?,
     movieCutoffEpochMs: Long?,
 ): List<WatchProgressEntry> = entries.filter { entry ->
-    if (entry.contentType.equals("channel", ignoreCase = true)) return@filter false
     val cutoff = if (entry.contentType.equals("movie", ignoreCase = true)) movieCutoffEpochMs else cutoffEpochMs
     cutoff == null || entry.lastUpdatedEpochMs >= cutoff
 }
