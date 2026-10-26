@@ -11,6 +11,7 @@ enum class HomeContentFilter {
     Movies,
     TvShows,
     Anime,
+    Live,
 }
 
 /** Ray's personal recommendations addon (served by Nuvio Plus): its rows belong on Home, whatever their type or name. */
@@ -38,6 +39,7 @@ internal fun homeContentFilterFor(
     labels: List<String>,
 ): HomeContentFilter {
     val normalizedType = type.trim().lowercase()
+    if (normalizedType == "channel") return HomeContentFilter.Live
     val isAnime = normalizedType == "anime" ||
         labels.any { label -> AnimeCatalogKeywords.any { keyword -> label.contains(keyword, ignoreCase = true) } }
     return when {
@@ -50,10 +52,16 @@ internal fun homeContentFilterFor(
 
 /** Home as a browse tab sees it: only that tab's catalog rows, and its own hero. */
 internal fun HomeUiState.forContentFilter(filter: HomeContentFilter): HomeUiState =
-    if (filter == HomeContentFilter.All) {
-        this
-    } else {
-        copy(
+    when (filter) {
+        HomeContentFilter.All -> copy(
+            heroItems = heroItems.filterNot { it.type.equals("channel", ignoreCase = true) },
+            sections = sections.filterNot { it.contentFilter == HomeContentFilter.Live },
+        )
+        HomeContentFilter.Live -> copy(
+            heroItems = emptyList(),
+            sections = sections.filter { section -> section.contentFilter == HomeContentFilter.Live },
+        )
+        else -> copy(
             heroItems = browseHeroItems[filter].orEmpty(),
             sections = sections.filter { section -> section.contentFilter == filter },
         )
@@ -68,6 +76,7 @@ internal fun homeContentFilterForContent(
     type: String,
     contentId: String,
 ): HomeContentFilter = when {
+    type.equals("channel", ignoreCase = true) -> HomeContentFilter.Live
     type.equals("anime", ignoreCase = true) ||
         AnimeContentIdPrefixes.any { prefix -> contentId.startsWith(prefix, ignoreCase = true) } -> HomeContentFilter.Anime
     type.equals("movie", ignoreCase = true) -> HomeContentFilter.Movies

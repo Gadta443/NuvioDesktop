@@ -102,6 +102,7 @@ import kotlinx.coroutines.flow.Flow
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.app_brand_name
 import nuvio.composeapp.generated.resources.compose_nav_anime
+import nuvio.composeapp.generated.resources.compose_nav_live
 import nuvio.composeapp.generated.resources.compose_nav_home
 import nuvio.composeapp.generated.resources.compose_nav_library
 import nuvio.composeapp.generated.resources.compose_nav_movies
@@ -111,6 +112,7 @@ import nuvio.composeapp.generated.resources.compose_nav_settings
 import nuvio.composeapp.generated.resources.compose_nav_tv_shows
 import nuvio.composeapp.generated.resources.compose_settings_page_root
 import nuvio.composeapp.generated.resources.sidebar_anime
+import nuvio.composeapp.generated.resources.sidebar_live
 import nuvio.composeapp.generated.resources.sidebar_home
 import nuvio.composeapp.generated.resources.sidebar_library
 import nuvio.composeapp.generated.resources.sidebar_movies
@@ -263,6 +265,7 @@ internal fun AppTabHost(
             AppScreenTab.Movies,
             AppScreenTab.TvShows,
             AppScreenTab.Anime,
+            AppScreenTab.Live,
             -> {
                 key(state.homeContentGeneration) {
                     HomeScreen(
@@ -897,6 +900,19 @@ internal fun DesktopHoverSidebar(
                     Icon(
                         painter = painterResource(Res.drawable.sidebar_anime),
                         contentDescription = stringResource(Res.string.compose_nav_anime),
+                        modifier = Modifier.size(DesktopSidebarIconSize),
+                        tint = color,
+                    )
+                }
+                DesktopSidebarItem(
+                    label = stringResource(Res.string.compose_nav_live),
+                    selected = selectedTab == AppScreenTab.Live,
+                    expanded = sidebarExpanded,
+                    onClick = { selectTab(AppScreenTab.Live) },
+                ) { color ->
+                    Icon(
+                        painter = painterResource(Res.drawable.sidebar_live),
+                        contentDescription = stringResource(Res.string.compose_nav_live),
                         modifier = Modifier.size(DesktopSidebarIconSize),
                         tint = color,
                     )

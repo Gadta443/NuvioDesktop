@@ -425,6 +425,7 @@
     <string name="compose_nav_movies">Movies</string>
     <string name="compose_nav_tv_shows">TV Shows</string>
     <string name="compose_nav_anime">Anime</string>
+    <string name="compose_nav_live">Live TV</string>
     <string name="compose_nav_library">Library</string>
     <string name="compose_nav_profile">Profile</string>
     <string name="compose_nav_settings">Settings</string>

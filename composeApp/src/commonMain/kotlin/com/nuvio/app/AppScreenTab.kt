@@ -8,6 +8,7 @@ enum class AppScreenTab {
     Movies,
     TvShows,
     Anime,
+    Live,
     Search,
     Library,
     Settings,
@@ -25,6 +26,7 @@ internal val AppScreenTab.browseFilter: HomeContentFilter?
         AppScreenTab.Movies -> HomeContentFilter.Movies
         AppScreenTab.TvShows -> HomeContentFilter.TvShows
         AppScreenTab.Anime -> HomeContentFilter.Anime
+        AppScreenTab.Live -> HomeContentFilter.Live
         else -> null
     }
 
@@ -38,6 +40,7 @@ internal fun AppScreenTab.toNativeNavigationTab(): NativeNavigationTab = when (t
     AppScreenTab.Movies,
     AppScreenTab.TvShows,
     AppScreenTab.Anime,
+    AppScreenTab.Live,
     -> NativeNavigationTab.Home
     AppScreenTab.Search -> NativeNavigationTab.Search
     AppScreenTab.Library -> NativeNavigationTab.Library

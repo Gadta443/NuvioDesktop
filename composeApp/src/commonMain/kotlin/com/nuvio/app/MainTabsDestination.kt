@@ -55,6 +55,7 @@ import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_nav_anime
+import nuvio.composeapp.generated.resources.compose_nav_live
 import nuvio.composeapp.generated.resources.compose_nav_home
 import nuvio.composeapp.generated.resources.compose_nav_library
 import nuvio.composeapp.generated.resources.compose_nav_movies
@@ -63,6 +64,7 @@ import nuvio.composeapp.generated.resources.compose_nav_search
 import nuvio.composeapp.generated.resources.compose_nav_settings
 import nuvio.composeapp.generated.resources.compose_nav_tv_shows
 import nuvio.composeapp.generated.resources.sidebar_anime
+import nuvio.composeapp.generated.resources.sidebar_live
 import nuvio.composeapp.generated.resources.sidebar_home
 import nuvio.composeapp.generated.resources.sidebar_library
 import nuvio.composeapp.generated.resources.sidebar_movies
@@ -168,6 +170,12 @@ internal fun MainTabsDestination(
                     onClick = { onTabSelected(AppScreenTab.Anime) },
                     drawable = Res.drawable.sidebar_anime,
                     label = stringResource(Res.string.compose_nav_anime),
+                ),
+                FloatingNavigationItem(
+                    selected = selectedTab == AppScreenTab.Live,
+                    onClick = { onTabSelected(AppScreenTab.Live) },
+                    drawable = Res.drawable.sidebar_live,
+                    label = stringResource(Res.string.compose_nav_live),
                 ),
             )
         } else {
