@@ -44,7 +44,7 @@ internal actual object AddonStorage {
     }
 }
 
-private val desktopHttpClient = OkHttpClient.Builder()
+internal val desktopHttpClient = OkHttpClient.Builder()
     .dns(DesktopIPv4FirstDns())
     // Addons mark catalogs and details cacheable for hours; reusing them makes relaunches near-instant.
     .cache(Cache(DesktopStorage.cacheDir.resolve("http").toFile(), 100L * 1024 * 1024))
