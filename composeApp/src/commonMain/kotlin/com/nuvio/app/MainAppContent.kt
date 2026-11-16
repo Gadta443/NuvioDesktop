@@ -254,6 +254,11 @@ internal fun MainAppContent(
         val uriHandler = LocalUriHandler.current
         val coroutineScope = rememberCoroutineScope()
         var selectedTab by rememberSaveable(initialTab) { mutableStateOf(initialTab) }
+        val animeTabEnabled by ThemeSettingsRepository.animeTabEnabled.collectAsStateWithLifecycle()
+        // A profile without the Anime tab never lands on it (restored state, or the setting turned off while open).
+        LaunchedEffect(animeTabEnabled, selectedTab) {
+            if (!animeTabEnabled && selectedTab == AppScreenTab.Anime) selectedTab = AppScreenTab.Home
+        }
         var searchFocusRequestCount by remember { mutableStateOf(0) }
         val homeScrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
         val searchScrollToTopRequests = remember { MutableSharedFlow<Unit>(extraBufferCapacity = 1) }

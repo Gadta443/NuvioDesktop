@@ -842,6 +842,7 @@ internal fun DesktopHoverSidebar(
                 )
             }
 
+            val animeTabEnabled by ThemeSettingsRepository.animeTabEnabled.collectAsStateWithLifecycle()
             Column(
                 modifier = Modifier
                     .align(Alignment.Center)
@@ -888,18 +889,20 @@ internal fun DesktopHoverSidebar(
                         tint = color,
                     )
                 }
-                DesktopSidebarItem(
-                    label = stringResource(Res.string.compose_nav_anime),
-                    selected = selectedTab == AppScreenTab.Anime,
-                    expanded = sidebarExpanded,
-                    onClick = { selectTab(AppScreenTab.Anime) },
-                ) { color ->
-                    Icon(
-                        painter = painterResource(Res.drawable.sidebar_anime),
-                        contentDescription = stringResource(Res.string.compose_nav_anime),
-                        modifier = Modifier.size(DesktopSidebarIconSize),
-                        tint = color,
-                    )
+                if (animeTabEnabled) {
+                    DesktopSidebarItem(
+                        label = stringResource(Res.string.compose_nav_anime),
+                        selected = selectedTab == AppScreenTab.Anime,
+                        expanded = sidebarExpanded,
+                        onClick = { selectTab(AppScreenTab.Anime) },
+                    ) { color ->
+                        Icon(
+                            painter = painterResource(Res.drawable.sidebar_anime),
+                            contentDescription = stringResource(Res.string.compose_nav_anime),
+                            modifier = Modifier.size(DesktopSidebarIconSize),
+                            tint = color,
+                        )
+                    }
                 }
                 DesktopSidebarItem(
                     label = stringResource(Res.string.compose_nav_search),

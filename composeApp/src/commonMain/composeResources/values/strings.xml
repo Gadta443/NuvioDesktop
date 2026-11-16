@@ -731,6 +731,8 @@
     <string name="settings_nav_bar_style_classic">Classic</string>
     <string name="settings_appearance_continue_watching_description">Settings for the Continue Watching section.</string>
     <string name="settings_appearance_desktop_navigation">Desktop Navigation</string>
+    <string name="settings_appearance_anime_tab">Anime tab</string>
+    <string name="settings_appearance_anime_tab_description">Show the Anime tab next to Movies and TV Shows on this profile.</string>
     <string name="settings_appearance_desktop_navigation_sheet_title">Choose Desktop Navigation</string>
     <string name="settings_appearance_desktop_navigation_sidebar">Sidebar</string>
     <string name="settings_appearance_desktop_navigation_top_bar">Top Bar</string>

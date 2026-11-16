@@ -46,6 +46,10 @@ object ThemeSettingsRepository {
     private val _navBarGlowEnabled = MutableStateFlow(true)
     val navBarGlowEnabled: StateFlow<Boolean> = _navBarGlowEnabled.asStateFlow()
 
+    // Per profile, so one household member can drop the Anime browse tab without hiding it for everyone.
+    private val _animeTabEnabled = MutableStateFlow(true)
+    val animeTabEnabled: StateFlow<Boolean> = _animeTabEnabled.asStateFlow()
+
     private var hasLoaded = false
     private var observesMembership = false
 
@@ -73,6 +77,7 @@ object ThemeSettingsRepository {
         _selectedAppLanguage.value = AppLanguage.DEVICE
         _navBarGlowEnabled.value = true
         _navBarStyle.value = NavBarStyle.ADAPTIVE
+        _animeTabEnabled.value = true
     }
 
     private fun loadFromDisk() {
@@ -102,6 +107,7 @@ object ThemeSettingsRepository {
         _selectedAppLanguage.value = appLanguage
         _navBarGlowEnabled.value = ThemeSettingsStorage.loadNavBarGlowEnabled() ?: true
         _navBarStyle.value = NavBarStyle.fromKey(ThemeSettingsStorage.loadNavBarStyle())
+        _animeTabEnabled.value = ThemeSettingsStorage.loadAnimeTabEnabled() ?: true
     }
 
     fun setTheme(theme: AppTheme) {
@@ -167,6 +173,13 @@ object ThemeSettingsRepository {
         if (_navBarGlowEnabled.value == enabled) return
         _navBarGlowEnabled.value = enabled
         ThemeSettingsStorage.saveNavBarGlowEnabled(enabled)
+    }
+
+    fun setAnimeTabEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (_animeTabEnabled.value == enabled) return
+        _animeTabEnabled.value = enabled
+        ThemeSettingsStorage.saveAnimeTabEnabled(enabled)
     }
 
     private fun observeMembership() {

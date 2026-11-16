@@ -147,6 +147,7 @@ internal fun MainTabsDestination(
             0.dp
         }
         val navBarGlowEnabled by ThemeSettingsRepository.navBarGlowEnabled.collectAsStateWithLifecycle()
+        val animeTabEnabled by ThemeSettingsRepository.animeTabEnabled.collectAsStateWithLifecycle()
         var isTopProfileSwitcherOpen by remember { mutableStateOf(false) }
         // Mobile bars are too narrow for seven items, so the browse tabs are desktop-only.
         val browseNavigationItems = if (isDesktop) {
@@ -163,13 +164,18 @@ internal fun MainTabsDestination(
                     drawable = Res.drawable.sidebar_tv_shows,
                     label = stringResource(Res.string.compose_nav_tv_shows),
                 ),
-                FloatingNavigationItem(
-                    selected = selectedTab == AppScreenTab.Anime,
-                    onClick = { onTabSelected(AppScreenTab.Anime) },
-                    drawable = Res.drawable.sidebar_anime,
-                    label = stringResource(Res.string.compose_nav_anime),
-                ),
-            )
+            ) + if (animeTabEnabled) {
+                listOf(
+                    FloatingNavigationItem(
+                        selected = selectedTab == AppScreenTab.Anime,
+                        onClick = { onTabSelected(AppScreenTab.Anime) },
+                        drawable = Res.drawable.sidebar_anime,
+                        label = stringResource(Res.string.compose_nav_anime),
+                    ),
+                )
+            } else {
+                emptyList()
+            }
         } else {
             emptyList()
         }

@@ -33,6 +33,8 @@ import com.nuvio.app.isDesktop
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.cd_selected
 import nuvio.composeapp.generated.resources.compose_settings_page_hover_preview
+import nuvio.composeapp.generated.resources.settings_appearance_anime_tab
+import nuvio.composeapp.generated.resources.settings_appearance_anime_tab_description
 import nuvio.composeapp.generated.resources.settings_appearance_desktop_navigation
 import nuvio.composeapp.generated.resources.settings_appearance_desktop_navigation_sheet_title
 import nuvio.composeapp.generated.resources.settings_appearance_desktop_navigation_top_bar
@@ -162,6 +164,7 @@ internal fun LazyListScope.layoutSettingsContent(
             }.collectAsStateWithLifecycle()
             val selectedNavBarStyle by ThemeSettingsRepository.navBarStyle.collectAsStateWithLifecycle()
             val glowEnabled by ThemeSettingsRepository.navBarGlowEnabled.collectAsStateWithLifecycle()
+            val animeTabEnabled by ThemeSettingsRepository.animeTabEnabled.collectAsStateWithLifecycle()
             val liquidGlassNativeTabBarEnabled by ThemeSettingsRepository.liquidGlassNativeTabBarEnabled.collectAsStateWithLifecycle()
             val effectiveNavBarStyle = if (isTablet) NavBarStyle.COMPACT else selectedNavBarStyle
             val navBarStyleAvailable = !isIos
@@ -207,6 +210,14 @@ internal fun LazyListScope.layoutSettingsContent(
                             description = stringResource(selectedNavBarStyle.labelRes),
                             isTablet = isTablet,
                             onClick = { showNavBarStyleSheet = true },
+                        )
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsSwitchRow(
+                            title = stringResource(Res.string.settings_appearance_anime_tab),
+                            description = stringResource(Res.string.settings_appearance_anime_tab_description),
+                            checked = animeTabEnabled,
+                            isTablet = isTablet,
+                            onCheckedChange = ThemeSettingsRepository::setAnimeTabEnabled,
                         )
                     } else if (navBarStyleAvailable) {
                         if (liquidGlassNativeTabBarSupported) SettingsGroupDivider(isTablet = isTablet)
