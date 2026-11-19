@@ -128,6 +128,7 @@ import com.nuvio.app.features.details.components.DesktopDetailHero
 import com.nuvio.app.features.details.components.DetailSeriesListEpisode
 import com.nuvio.app.features.details.components.DetailSeriesListHeader
 import com.nuvio.app.features.details.components.DetailTrailersSection
+import com.nuvio.app.features.details.components.DetailRecapSection
 import com.nuvio.app.features.details.components.EpisodeWatchedActionSheet
 import com.nuvio.app.features.details.components.RatingSheet
 import com.nuvio.app.features.details.components.formatRating
@@ -751,8 +752,9 @@ fun MetaDetailsScreen(
                 val hasMoreLikeThisSection = remember(meta) {
                     meta.moreLikeThis.isNotEmpty()
                 }
+                // Trailers slot also hosts the Recap block on shows (recap videos + AI "story so far").
                 val hasTrailersSection = remember(meta) {
-                    meta.trailers.isNotEmpty()
+                    meta.trailers.any { !it.isRecapVideo() } || meta.videos.any { (it.season ?: 0) >= 1 }
                 }
                 val uriHandler = LocalUriHandler.current
                 val trailerPlaybackMode = AppFeaturePolicy.trailerPlaybackMode
@@ -2690,12 +2692,24 @@ private fun ConfiguredMetaSections(
             }
             MetaScreenSectionKey.TRAILERS -> {
                 if (hasTrailersSection) {
-                    DetailTrailersSection(
-                        trailers = meta.trailers,
-                        onTrailerClick = onTrailerClick,
-                        showHeader = showHeader,
-                        horizontalScrollPadding = horizontalScrollPadding,
-                    )
+                    val plainTrailers = remember(meta.trailers) { meta.trailers.filterNot { it.isRecapVideo() } }
+                    Column(verticalArrangement = Arrangement.spacedBy(28.dp)) {
+                        if (plainTrailers.isNotEmpty()) {
+                            DetailTrailersSection(
+                                trailers = plainTrailers,
+                                onTrailerClick = onTrailerClick,
+                                showHeader = showHeader,
+                                horizontalScrollPadding = horizontalScrollPadding,
+                            )
+                        }
+                        DetailRecapSection(
+                            meta = meta,
+                            nextSeasonNumber = preferredEpisodeSeasonNumber,
+                            nextEpisodeNumber = preferredEpisodeNumber,
+                            onVideoClick = onTrailerClick,
+                            horizontalScrollPadding = horizontalScrollPadding,
+                        )
+                    }
                 }
             }
             MetaScreenSectionKey.EPISODES -> {
