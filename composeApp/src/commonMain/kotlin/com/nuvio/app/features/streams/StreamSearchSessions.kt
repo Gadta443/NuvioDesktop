@@ -242,7 +242,9 @@ private fun CoroutineScope.launchStreamSearchTasks(
             )
             log.d { "Fetching streams from: $url" }
             val group = runCatchingUnlessCancelled {
-                val payload = fetchAddonResponseText(url = url, forceRefresh = forceRefresh)
+                // Ray's fork: use the answer fetched while the details page was open, if still fresh.
+                val payload = (if (forceRefresh) null else StreamPrefetch.take(url))
+                    ?: fetchAddonResponseText(url = url, forceRefresh = forceRefresh)
                 StreamParser.parse(
                     payload = payload,
                     addonName = addon.addonName,
