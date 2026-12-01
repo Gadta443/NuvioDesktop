@@ -143,13 +143,54 @@ private class DesktopKeepAwakeController : AutoCloseable {
     private fun setLinuxInhibitEnabled(enabled: Boolean) {
         linuxExecutor().execute {
             if (enabled) {
-                if (linuxInhibitCookie == null) tryStartDbusScreenSaverInhibit()
+                if (linuxDbusHoldProcess?.isAlive != true && !tryStartDbusInhibitHolder()) {
+                    if (linuxInhibitCookie == null) tryStartDbusScreenSaverInhibit()
+                }
                 if (linuxInhibitProcess?.isAlive != true) tryStartSystemdInhibit()
             } else {
+                stopDbusInhibitHolder()
                 stopDbusScreenSaverInhibit()
                 stopSystemdInhibit()
             }
         }
+    }
+
+    private var linuxDbusHoldProcess: Process? = null
+
+    // Most ScreenSaver services (Steam's Game Mode idle slideshow, KDE) drop an inhibit as soon as
+    // the D-Bus connection that asked for it closes - and dbus-send exits right after the call.
+    // This helper keeps its connection (and the inhibit) open until we close its stdin or kill it.
+    private fun tryStartDbusInhibitHolder(): Boolean {
+        val script = """
+            import dbus, sys
+            bus = dbus.SessionBus()
+            ss = bus.get_object("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver")
+            cookie = ss.Inhibit("Nuvio", "Media playback", dbus_interface="org.freedesktop.ScreenSaver")
+            print("INHIBITED", cookie, flush=True)
+            sys.stdin.read()
+        """.trimIndent()
+        val process = runCatching {
+            ProcessBuilder("python3", "-c", script).redirectErrorStream(true).start()
+        }.getOrNull() ?: return false
+        val firstLine = runCatching {
+            val reader = process.inputStream.bufferedReader()
+            val result = java.util.concurrent.CompletableFuture.supplyAsync { reader.readLine() }
+            result.get(5, TimeUnit.SECONDS)
+        }.getOrNull()
+        if (firstLine?.startsWith("INHIBITED") != true || !process.isAlive) {
+            process.destroyForcibly()
+            return false
+        }
+        linuxDbusHoldProcess = process
+        return true
+    }
+
+    private fun stopDbusInhibitHolder() {
+        linuxDbusHoldProcess?.let { process ->
+            runCatching { process.outputStream.close() }
+            if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
+        }
+        linuxDbusHoldProcess = null
     }
 
     // Same freedesktop ScreenSaver D-Bus call mpv/VLC/browsers use - KDE, GNOME, and XFCE all honor it.
@@ -230,6 +271,7 @@ private class DesktopKeepAwakeController : AutoCloseable {
         setWindowsDisplaySleepInhibited(false)
         linuxInhibitExecutor?.let { executor ->
             executor.execute {
+                stopDbusInhibitHolder()
                 stopDbusScreenSaverInhibit()
                 stopSystemdInhibit()
             }

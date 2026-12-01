@@ -208,6 +208,16 @@ actual fun PlatformKeyboardNavigationHost() {
     DisposableEffect(Unit) {
         val dispatcher = java.awt.KeyEventDispatcher { event: KeyEvent ->
             if (event.id != KeyEvent.KEY_PRESSED) return@KeyEventDispatcher false
+            // Steam Input can turn the same gamepad press into arrow/Enter keys as well; those
+            // echoes would move focus a second time, so drop them while a pad is in use.
+            val isNavigationKey = event.keyCode == KeyEvent.VK_UP || event.keyCode == KeyEvent.VK_DOWN ||
+                event.keyCode == KeyEvent.VK_LEFT || event.keyCode == KeyEvent.VK_RIGHT ||
+                event.keyCode == KeyEvent.VK_ENTER
+            if (isNavigationKey &&
+                System.currentTimeMillis() - com.nuvio.app.controller.DesktopControllerInput.lastPadInputAtMs < 250L
+            ) {
+                return@KeyEventDispatcher true
+            }
 
             val isPlayerActive = ControllerManager.screenContext.value.screenType ==
                 ControllerScreenType.Player

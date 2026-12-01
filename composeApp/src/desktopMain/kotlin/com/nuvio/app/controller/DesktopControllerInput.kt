@@ -32,6 +32,19 @@ internal object DesktopControllerInput {
     private const val REPEAT_INTERVAL_MS = 105L
 
     /**
+     * One physical pad can appear as several SDL controllers (e.g. on a Steam Deck in Game Mode:
+     * the real pad, Steam's virtual copy of it, and the Deck's own controls), which made every
+     * press count twice. Only the pad that was used last drives the app; another pad takes over
+     * once the active one has been idle for this long.
+     */
+    private const val ACTIVE_PAD_HOLD_MS = 600L
+
+    /** Last time any pad produced input; the key dispatcher drops arrow keys that echo it. */
+    @Volatile
+    var lastPadInputAtMs: Long = 0L
+        private set
+
+    /**
      * Left stick -> focus direction. Two thresholds give the stick hysteresis: a direction starts
      * once the axis crosses [STICK_ENTER_DEADZONE] and only stops below [STICK_EXIT_DEADZONE], so a
      * stick resting near the threshold cannot chatter between two items.
@@ -395,6 +408,8 @@ internal object DesktopControllerInput {
         val padStates = HashMap<Int, PadState>()
         val analog = AnalogScrollState()
         var lastScan = 0L
+        var activePad: Int? = null
+        var activePadUntil = 0L
 
         try {
             while (running && !Thread.currentThread().isInterrupted) {
@@ -475,10 +490,24 @@ internal object DesktopControllerInput {
                         if (trigger(SDL_CONTROLLER_AXIS_TRIGGERLEFT) >= 0.55f) buttons += XboxButton.LT
                         if (trigger(SDL_CONTROLLER_AXIS_TRIGGERRIGHT) >= 0.55f) buttons += XboxButton.RT
 
-                        padState.update(directions, buttons, now)
-
                         val padAx = axis(SDL_CONTROLLER_AXIS_RIGHTX)
                         val padAy = axis(SDL_CONTROLLER_AXIS_RIGHTY)
+                        val hasInput = directions.isNotEmpty() || buttons.isNotEmpty() ||
+                            abs(padAx) >= ANALOG_SCROLL_DEADZONE || abs(padAy) >= ANALOG_SCROLL_DEADZONE
+                        if (hasInput && (activePad == null || activePad == instanceId || now >= activePadUntil)) {
+                            activePad = instanceId
+                        }
+                        if (activePad != instanceId) {
+                            // A duplicate of the active pad: release anything it held, ignore the rest.
+                            padState.update(emptySet(), emptySet(), now)
+                            return@forEach
+                        }
+                        if (hasInput) {
+                            activePadUntil = now + ACTIVE_PAD_HOLD_MS
+                            lastPadInputAtMs = now
+                        }
+
+                        padState.update(directions, buttons, now)
                         if (abs(padAx) > abs(ax)) ax = padAx
                         if (abs(padAy) > abs(ay)) ay = padAy
                     }

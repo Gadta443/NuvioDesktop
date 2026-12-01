@@ -118,8 +118,10 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
                     XboxButton.B -> PlayerControllerBridge.dispatch(PlayerCommand.Back)
                     XboxButton.X -> PlayerControllerBridge.dispatch(PlayerCommand.Audio)
                     XboxButton.Y -> PlayerControllerBridge.dispatch(PlayerCommand.Subtitles)
-                    XboxButton.LB, XboxButton.LT -> PlayerControllerBridge.dispatch(PlayerCommand.SeekBack)
-                    XboxButton.RB, XboxButton.RT -> PlayerControllerBridge.dispatch(PlayerCommand.SeekForward)
+                    XboxButton.LB -> PlayerControllerBridge.dispatch(PlayerCommand.SeekBack)
+                    XboxButton.RB -> PlayerControllerBridge.dispatch(PlayerCommand.SeekForward)
+                    XboxButton.LT -> PlayerControllerBridge.dispatch(PlayerCommand.VolumeDown)
+                    XboxButton.RT -> PlayerControllerBridge.dispatch(PlayerCommand.VolumeUp)
                     XboxButton.Menu -> PlayerControllerBridge.dispatch(PlayerCommand.Episodes)
                     XboxButton.View -> PlayerControllerBridge.dispatch(PlayerCommand.Sources)
                     else -> false
