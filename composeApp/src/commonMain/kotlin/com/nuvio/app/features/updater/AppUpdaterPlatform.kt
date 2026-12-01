@@ -13,7 +13,22 @@ data class AppUpdateAssetSelector(
     val contentTypes: List<String> = emptyList(),
     val preferredNameFragments: List<String> = emptyList(),
     val fallbackNameFragments: List<String> = emptyList(),
+    // Ray's fork: when not null, only assets whose names end with one of these count (no fallback; an empty list
+    // accepts nothing), so an Intel Mac never installs the Apple silicon zip from Ray's feed or the other way round.
+    val requiredNameSuffixes: List<String>? = null,
 )
+
+/**
+ * Ray's fork: the zip suffixes a Mac app of this architecture accepts from Ray's feed
+ * (`Nuvio-<version>-macos-arm64.zip` / `Nuvio-<version>-macos-x86_64.zip`; the older `nuvio-mac-<version>-<arch>.zip`
+ * names match too). An unknown architecture accepts nothing.
+ */
+internal fun rayMacZipSuffixesFor(osArch: String): List<String> =
+    when (osArch.trim().lowercase()) {
+        "aarch64", "arm64" -> listOf("-arm64.zip")
+        "x86_64", "amd64", "x64" -> listOf("-x86_64.zip")
+        else -> emptyList()
+    }
 
 expect object AppUpdaterPlatform {
     val isSupported: Boolean

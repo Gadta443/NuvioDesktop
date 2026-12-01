@@ -45,6 +45,10 @@ internal fun selectBestUpdateAsset(
     val updateAssets = assets.filter { asset ->
         selector.fileExtensions.any { extension -> asset.name.endsWith(extension, ignoreCase = true) } ||
             selector.contentTypes.any { it.equals(asset.contentType, ignoreCase = true) }
+    }.filter { asset ->
+        // Ray's fork: architecture-locked assets (Ray's Mac feed); nothing matching means no update.
+        val required = selector.requiredNameSuffixes
+        required == null || required.any { asset.name.endsWith(it, ignoreCase = true) }
     }
     if (updateAssets.isEmpty()) return null
     if (updateAssets.size == 1) return updateAssets.first()

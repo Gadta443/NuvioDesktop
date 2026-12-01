@@ -265,6 +265,12 @@ private enum class DesktopUpdaterOs {
                 fileExtensions = if (RayUpdateConfig.FEED_URL.isNotBlank()) listOf(".zip") else listOf(".dmg", ".pkg"),
                 preferredNameFragments = archFragments + listOf("macos", "mac", "darwin"),
                 fallbackNameFragments = listOf("universal", "all"),
+                // Ray's fork: take only this Mac's architecture from Ray's feed (the filtered profile's Mac is Intel).
+                requiredNameSuffixes = if (RayUpdateConfig.FEED_URL.isNotBlank()) {
+                    rayMacZipSuffixesFor(System.getProperty("os.arch").orEmpty())
+                } else {
+                    null
+                },
             )
             LINUX -> AppUpdateAssetSelector(
                 fileExtensions = linuxUpdateFileExtensions(linuxInstallMethod),
