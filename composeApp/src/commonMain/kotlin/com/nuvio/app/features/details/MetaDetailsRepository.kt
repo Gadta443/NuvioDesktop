@@ -17,6 +17,7 @@ import com.nuvio.app.features.servers.ServerItemRef
 import com.nuvio.app.features.servers.ServerUserStateProjection
 import com.nuvio.app.features.servers.message
 import com.nuvio.app.features.servers.serverFailure
+import com.nuvio.app.features.tmdb.AllowedTitlesFilter
 import com.nuvio.app.features.tmdb.TmdbMetadataService
 import com.nuvio.app.features.tmdb.TmdbService
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
@@ -476,6 +477,7 @@ object MetaDetailsRepository {
             }.onFailure { error ->
                 log.w { "Failed to load Simkl related titles for ${meta.id}: ${error.message}" }
             }.getOrDefault(emptyList())
+                .let { AllowedTitlesFilter.filter(it) } // Ray's fork: filtered-profile 18+ filter
 
             return meta.copy(
                 moreLikeThis = items,
@@ -499,6 +501,7 @@ object MetaDetailsRepository {
             }.onFailure { error ->
                 log.w { "Failed to load Trakt related titles for ${meta.id}: ${error.message}" }
             }.getOrDefault(emptyList())
+                .let { AllowedTitlesFilter.filter(it) } // Ray's fork: filtered-profile 18+ filter
 
             return meta.copy(
                 moreLikeThis = items,

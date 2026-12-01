@@ -10,6 +10,7 @@ import com.nuvio.app.features.collection.TraktListSort
 import com.nuvio.app.features.collection.TraktSortHow
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
+import com.nuvio.app.features.tmdb.AllowedTitlesFilter
 import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -85,7 +86,7 @@ object TraktPublicListSourceResolver {
             .distinctBy { "${it.type}:${it.id}" }
         val pageCount = response.headerInt("x-pagination-page-count") ?: page
         CatalogPage(
-            items = items,
+            items = AllowedTitlesFilter.filter(items), // Ray's fork: filtered-profile 18+ filter
             rawItemCount = items.size,
             nextSkip = if (page < pageCount && items.isNotEmpty()) page + 1 else null,
         )

@@ -5,6 +5,7 @@ import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.catalog.CatalogPage
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
+import com.nuvio.app.features.tmdb.AllowedTitlesFilter
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.tmdb.buildTmdbUrl
 import com.nuvio.app.features.tmdb.normalizeTmdbLanguage
@@ -38,7 +39,7 @@ object TmdbCollectionSourceResolver {
         val language = normalizeTmdbLanguage(settings.language)
         val sourceType = source.tmdbType()
 
-        when (sourceType) {
+        val resolved = when (sourceType) {
             TmdbCollectionSourceType.LIST -> resolveList(source, apiKey, language, page)
             TmdbCollectionSourceType.COLLECTION -> resolveCollection(source, apiKey, language)
             TmdbCollectionSourceType.PERSON,
@@ -47,6 +48,7 @@ object TmdbCollectionSourceResolver {
             TmdbCollectionSourceType.NETWORK,
             TmdbCollectionSourceType.DISCOVER -> resolveDiscover(source, apiKey, language, page)
         }
+        AllowedTitlesFilter.filterPage(resolved) // Ray's fork: filtered-profile 18+ filter
     }
 
     suspend fun importMetadata(sourceType: TmdbCollectionSourceType, id: Int): TmdbSourceImportMetadata =

@@ -92,7 +92,7 @@ object TmdbMetadataService {
         if (!settings.enabled) return@withContext null
         val language = normalizeTmdbLanguage(settings.language)
         val cacheKey = "$personId:${preferCrewCredits?.toString() ?: "auto"}:$language"
-        personCache[cacheKey]?.let { return@withContext it }
+        personCache[cacheKey]?.let { return@withContext it.withAllowedCreditsOnly() } // Ray's fork: filtered-profile 18+ filter
 
         try {
             val (person, credits) = coroutineScope {
@@ -234,7 +234,7 @@ object TmdbMetadataService {
                 ),
             )
             personCache[cacheKey] = detail
-            detail
+            detail.withAllowedCreditsOnly() // Ray's fork: filtered-profile 18+ filter
         } catch (e: Exception) {
             log.w(e) { "Failed to fetch person detail for $personId" }
             null
@@ -418,7 +418,7 @@ object TmdbMetadataService {
         val language = normalizeTmdbLanguage(settings.language)
         val normalizedSourceType = normalizeEntitySourceType(sourceType)
         val cacheKey = "${entityKind.routeValue}:$entityId:$normalizedSourceType:$language"
-        entityBrowseCache[cacheKey]?.let { return@withContext it }
+        entityBrowseCache[cacheKey]?.let { return@withContext it.withAllowedRailsOnly() } // Ray's fork: filtered-profile 18+ filter
 
         val (header, rails) = coroutineScope {
             val headerDeferred = async {
@@ -473,7 +473,30 @@ object TmdbMetadataService {
             rails = rails,
         )
         entityBrowseCache[cacheKey] = data
-        data
+        data.withAllowedRailsOnly() // Ray's fork: filtered-profile 18+ filter
+    }
+
+    // Ray's fork: filtered-profile 18+ filter. Filmography and company/network rails come straight from TMDB.
+    private suspend fun PersonDetail.withAllowedCreditsOnly(): PersonDetail {
+        val (movies, shows) = AllowedTitlesFilter.filterAll(listOf(movieCredits, tvCredits))
+        return copy(movieCredits = movies, tvCredits = shows)
+    }
+
+    // Ray's fork: filtered-profile 18+ filter.
+    private suspend fun TmdbEntityBrowseData.withAllowedRailsOnly(): TmdbEntityBrowseData {
+        val filtered = AllowedTitlesFilter.filterAll(rails.map { it.items })
+        return copy(
+            rails = rails.zip(filtered) { rail, items -> rail.copy(items = items) }
+                .filter { it.items.isNotEmpty() },
+        )
+    }
+
+    // Ray's fork: filtered-profile 18+ filter. More Like This (/recommendations) and the franchise
+    // collection row come straight from TMDB.
+    private suspend fun TmdbEnrichment.withAllowedTitlesOnly(): TmdbEnrichment {
+        if (moreLikeThis.isEmpty() && collectionItems.isEmpty()) return this
+        val (similar, franchise) = AllowedTitlesFilter.filterAll(listOf(moreLikeThis, collectionItems))
+        return copy(moreLikeThis = similar, collectionItems = franchise)
     }
 
     suspend fun fetchEntityRailPage(
@@ -736,7 +759,7 @@ object TmdbMetadataService {
 
         return applyEnrichment(
             meta = meta,
-            enrichment = enrichment,
+            enrichment = enrichment?.withAllowedTitlesOnly(), // Ray's fork: filtered-profile 18+ filter
             episodeMap = episodeMap.orEmpty(),
             settings = settings,
         )
@@ -759,7 +782,7 @@ object TmdbMetadataService {
             mediaType = tmdbType,
             language = settings.language,
             settings = settings,
-        ) ?: return null
+        )?.withAllowedTitlesOnly() ?: return null // Ray's fork: filtered-profile 18+ filter
 
         return buildStandaloneMeta(
             type = type,
