@@ -171,7 +171,6 @@ jobs:
           ref: ${{ needs.merge.outputs.sha }}
           fetch-depth: 1
           lfs: false
-          persist-credentials: false
 
       - name: List the libmpv runtime files
         run: |
@@ -311,7 +310,6 @@ jobs:
           ref: ${{ needs.merge.outputs.sha }}
           fetch-depth: 1
           lfs: false
-          persist-credentials: false
       - name: Fetch libmpv
         run: |
           git config lfs.url https://github.com/NuvioMedia/NuvioDesktop.git/info/lfs
