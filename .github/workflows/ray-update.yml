@@ -1,0 +1,391 @@
+# This fork's update pipeline: merge each official release into `ray`, build the Mac app for Apple silicon and
+# Intel, sign it, and publish it to the fork's own update feed (over a restricted ssh deploy key that can only run
+# the feed's receive script). Every host, path, token and key comes from the `release` environment's secrets.
+# No build output is uploaded to GitHub: the built app embeds the feed URL and API keys.
+name: Ray update
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  push:
+    branches: [ray]
+  workflow_dispatch:
+    inputs:
+      rebuild:
+        description: Build and publish even if this commit's version is already published
+        type: boolean
+        default: false
+      dmg:
+        description: Also refresh the install DMGs for the published version
+        type: boolean
+        default: false
+
+concurrency:
+  group: ray-update
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  UPSTREAM: NuvioMedia/NuvioDesktop
+  GIT_LFS_SKIP_SMUDGE: "1"
+
+jobs:
+  merge:
+    name: Merge official release
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      issues: write
+      actions: write
+    outputs:
+      sha: ${{ steps.version.outputs.sha }}
+      version: ${{ steps.version.outputs.version }}
+      title: ${{ steps.version.outputs.title }}
+      build: ${{ steps.decide.outputs.build }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+    steps:
+      - name: Check out ray (full history, for the commit count)
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ray
+          fetch-depth: 0
+          lfs: false
+          token: ${{ secrets.MERGE_TOKEN }}
+
+      - name: Deploy ssh
+        run: |
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          printf '#!/bin/bash\nexec ssh -i "%s" -o IdentitiesOnly=yes -o UserKnownHostsFile="%s" -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=30 "ubuntu@%s" "$@"\n' \
+            "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/known_hosts" "$DEPLOY_HOST" > "$RUNNER_TEMP/deploy"
+          chmod 700 "$RUNNER_TEMP/deploy"
+          echo "DEPLOY=$RUNNER_TEMP/deploy" >> "$GITHUB_ENV"
+
+      - name: Merge the latest official release
+        run: |
+          set -euo pipefail
+          git config user.name "Gadta443"
+          git config user.email "188563135+Gadta443@users.noreply.github.com"
+          latest=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$UPSTREAM/releases/latest" | jq -r .tag_name)
+          [[ "$latest" =~ ^[0-9A-Za-z._-]+$ ]] || { echo "Unexpected tag name"; exit 1; }
+          git fetch -q --no-tags "https://github.com/$UPSTREAM.git" "refs/tags/${latest}:refs/tags/${latest}"
+          title="Official $latest clashes"
+          open_issue=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -1)
+          if git merge-base --is-ancestor "refs/tags/${latest}" HEAD; then
+            echo "Already includes $latest"
+            if [[ -n "$open_issue" ]]; then gh issue close "$open_issue" --comment "Merged; closing."; fi
+          elif git merge --no-edit -m "Merge official release $latest" "refs/tags/${latest}"; then
+            git push origin HEAD:ray
+            echo "Merged and pushed $latest"
+          else
+            files=$(git diff --name-only --diff-filter=U | head -50)
+            git merge --abort
+            if [[ -z "$open_issue" ]]; then
+              body=$(printf 'Merging official release `%s` into `ray` clashes in:\n\n```\n%s\n```\n\nResolve locally: `git fetch upstream tag %s`, merge, push to `ray`. The workflow builds and publishes on push.\n' "$latest" "$files" "$latest")
+              gh issue create --title "$title" --body "$body"
+              printf 'Official %s clashes with your changes. Ask Claude: update Nuvio' "$latest" | "$DEPLOY" notify clash || true
+            fi
+            echo "::warning::$title"
+          fi
+
+      - name: Disable workflows that came from upstream
+        run: |
+          set -euo pipefail
+          gh workflow list --all --json id,path,state --jq '.[] | select(.state == "active") | "\(.id) \(.path)"' |
+            while read -r id path; do
+              case "$path" in
+                .github/workflows/ray-update.yml|.github/workflows/gitleaks.yml) ;;
+                *) gh workflow disable "$id" && echo "disabled $path" ;;
+              esac
+            done
+          if [[ "${{ github.event_name }}" == "schedule" ]]; then
+            # Scheduled workflows in public repos stop after 60 days without activity; this keeps it on.
+            gh api -X PUT "repos/$GH_REPO/actions/workflows/ray-update.yml/enable" || true
+          fi
+
+      - name: Version
+        id: version
+        run: |
+          set -euo pipefail
+          base=$(sed -n 's/^VERSION_NAME=//p' composeApp/Configuration/DesktopVersion.properties)
+          sep=-; [[ "$base" == *-* ]] && sep=.
+          version="${base}${sep}ray.$(git rev-list --count HEAD)"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          title=$(git log -1 --format=%s | tr -cd '[:print:]' | cut -c1-200)
+          { echo "title<<RAY_EOF"; echo "$title"; echo "RAY_EOF"; } >> "$GITHUB_OUTPUT"
+          echo "Version $version"
+
+      - name: Decide whether to build
+        id: decide
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          REBUILD: ${{ inputs.rebuild }}
+        run: |
+          set -euo pipefail
+          published=$("$DEPLOY" status)
+          echo "Published: $published"
+          build=true
+          if [[ "$published" == "$VERSION" && "$REBUILD" != "true" ]]; then
+            build=false
+          elif [[ "${{ github.event_name }}" == "schedule" ]] &&
+               gh issue list --state open --search "\"Build failed for $VERSION\" in:title" --json title --jq '.[].title' | grep -qxF "Build failed for $VERSION"; then
+            echo "This version already failed; a push or a rebuild dispatch retries it."
+            build=false
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
+      - name: Clean up
+        if: always()
+        run: rm -f "$RUNNER_TEMP/deploy_key"
+
+  build:
+    name: Build macOS ${{ matrix.arch }}
+    needs: merge
+    if: needs.merge.outputs.build == 'true'
+    environment: release
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, arch: arm64 }
+          - { runner: macos-15-intel, arch: x86_64 }
+    env:
+      VERSION: ${{ needs.merge.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - name: Check out the merged commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.merge.outputs.sha }}
+          fetch-depth: 1
+          lfs: false
+          persist-credentials: false
+
+      - name: List the libmpv runtime files
+        run: |
+          git config lfs.url https://github.com/NuvioMedia/NuvioDesktop.git/info/lfs
+          git lfs ls-files -l -I "composeApp/src/desktopMain/native/macos/runtime/${ARCH}/**" > .ray-lfs-ids.txt
+          wc -l < .ray-lfs-ids.txt
+
+      - name: Restore libmpv (LFS) cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: .git/lfs/objects
+          key: lfs-macos-${{ matrix.arch }}-${{ hashFiles('.ray-lfs-ids.txt') }}
+
+      - name: Fetch libmpv
+        run: git lfs pull --include="composeApp/src/desktopMain/native/macos/runtime/${ARCH}/**" --exclude=""
+
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: false
+
+      - name: Write local.properties
+        env:
+          NUVIO_SUPABASE_URL: ${{ secrets.NUVIO_SUPABASE_URL }}
+          NUVIO_SUPABASE_ANON_KEY: ${{ secrets.NUVIO_SUPABASE_ANON_KEY }}
+          INTRODB_API_URL: ${{ secrets.INTRODB_API_URL }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          NUVIO_UPDATE_FEED_URL: ${{ secrets.NUVIO_UPDATE_FEED_URL }}
+          NUVIO_UPDATE_PUBLIC_KEY: ${{ secrets.NUVIO_UPDATE_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+          token=$(printf '%s' "$NUVIO_UPDATE_FEED_URL" | sed -E 's#.*/updates/([^/]+)/.*#\1#')
+          echo "::add-mask::$token"
+          echo "FEED_TOKEN=$token" >> "$GITHUB_ENV"
+          for k in NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY INTRODB_API_URL TMDB_API_KEY NUVIO_UPDATE_FEED_URL NUVIO_UPDATE_PUBLIC_KEY; do
+            [[ -n "${!k}" ]] || { echo "Missing secret $k"; exit 1; }
+            printf '%s=%s\n' "$k" "${!k}" >> local.properties
+          done
+
+      - name: Build and test
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --no-configuration-cache -q \
+            -Pcompose.desktop.packaging.checkJdkVendor=false \
+            -Pnuvio.desktop.versionName="$VERSION" -Pnuvio.macos.arch="$ARCH" \
+            :composeApp:createReleaseDistributable \
+            :composeApp:desktopTest --tests '*Home*' --tests '*Stream*' 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          if grep -qF "$FEED_TOKEN" "$RUNNER_TEMP/gradle.log"; then echo "The feed path showed up in the build log"; exit 1; fi
+
+      - name: Zip, check and sign
+        env:
+          NUVIO_SIGNING_KEY_B64: ${{ secrets.NUVIO_SIGNING_KEY_B64 }}
+        run: |
+          set -euo pipefail
+          app=composeApp/build/compose/binaries/main-release/app/Nuvio.app
+          want=$([[ "$ARCH" == arm64 ]] && echo arm64 || echo x86_64)
+          file -b "$app/Contents/MacOS/Nuvio" | grep -q "Mach-O 64-bit executable $want" || { file "$app/Contents/MacOS/Nuvio"; exit 1; }
+          mkdir -p "$RUNNER_TEMP/out"
+          zip="$RUNNER_TEMP/out/Nuvio-$VERSION-macos-$ARCH.zip"
+          ditto -c -k --keepParent "$app" "$zip"
+          umask 077
+          printf '%s' "$NUVIO_SIGNING_KEY_B64" | base64 --decode > "$RUNNER_TEMP/signing.key"
+          java .github/ray/SignUpdate.java sign "$RUNNER_TEMP/signing.key" "$zip"
+          rm -f "$RUNNER_TEMP/signing.key"
+          ls -l "$RUNNER_TEMP/out"
+
+      - name: Upload to the feed's staging area
+        env:
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          for f in "Nuvio-$VERSION-macos-$ARCH.zip" "Nuvio-$VERSION-macos-$ARCH.zip.sig"; do
+            ssh -i "$RUNNER_TEMP/deploy_key" -o IdentitiesOnly=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+              -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=30 \
+              "ubuntu@$DEPLOY_HOST" stage "$VERSION" "$f" < "$RUNNER_TEMP/out/$f"
+          done
+
+      - name: Clean up
+        if: always()
+        run: rm -rf local.properties "$RUNNER_TEMP/signing.key" "$RUNNER_TEMP/deploy_key" "$RUNNER_TEMP/out" composeApp/build/compose
+
+  publish:
+    name: Publish
+    needs: [merge, build]
+    runs-on: ubuntu-latest
+    environment: release
+    env:
+      VERSION: ${{ needs.merge.outputs.version }}
+      TITLE: ${{ needs.merge.outputs.title }}
+      DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+    steps:
+      - name: Commit the release (the server checks both zips and their signatures)
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          deploy() { ssh -i "$RUNNER_TEMP/deploy_key" -o IdentitiesOnly=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+            -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=30 "ubuntu@$DEPLOY_HOST" "$@"; }
+          printf '%s' "$TITLE" | deploy commit "$VERSION"
+          printf 'Nuvio %s is ready: %s' "$VERSION" "$TITLE" | deploy notify ready || true
+          rm -f "$RUNNER_TEMP/deploy_key"
+
+  dmg:
+    name: Install DMG ${{ matrix.arch }}
+    needs: [merge, publish]
+    if: always() && inputs.dmg && needs.merge.result == 'success' && (needs.publish.result == 'success' || needs.publish.result == 'skipped')
+    environment: release
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, arch: arm64 }
+          - { runner: macos-15-intel, arch: x86_64 }
+    env:
+      VERSION: ${{ needs.merge.outputs.version }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ needs.merge.outputs.sha }}
+          fetch-depth: 1
+          lfs: false
+          persist-credentials: false
+      - name: Fetch libmpv
+        run: |
+          git config lfs.url https://github.com/NuvioMedia/NuvioDesktop.git/info/lfs
+          git lfs pull --include="composeApp/src/desktopMain/native/macos/runtime/${ARCH}/**" --exclude=""
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5.7.0
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Build, sign and upload the DMG
+        env:
+          NUVIO_SUPABASE_URL: ${{ secrets.NUVIO_SUPABASE_URL }}
+          NUVIO_SUPABASE_ANON_KEY: ${{ secrets.NUVIO_SUPABASE_ANON_KEY }}
+          INTRODB_API_URL: ${{ secrets.INTRODB_API_URL }}
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+          NUVIO_UPDATE_FEED_URL: ${{ secrets.NUVIO_UPDATE_FEED_URL }}
+          NUVIO_UPDATE_PUBLIC_KEY: ${{ secrets.NUVIO_UPDATE_PUBLIC_KEY }}
+          NUVIO_SIGNING_KEY_B64: ${{ secrets.NUVIO_SIGNING_KEY_B64 }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          token=$(printf '%s' "$NUVIO_UPDATE_FEED_URL" | sed -E 's#.*/updates/([^/]+)/.*#\1#')
+          echo "::add-mask::$token"
+          for k in NUVIO_SUPABASE_URL NUVIO_SUPABASE_ANON_KEY INTRODB_API_URL TMDB_API_KEY NUVIO_UPDATE_FEED_URL NUVIO_UPDATE_PUBLIC_KEY; do
+            printf '%s=%s\n' "$k" "${!k}" >> local.properties
+          done
+          ./gradlew --no-daemon --no-configuration-cache -q -Pcompose.desktop.packaging.checkJdkVendor=false \
+            -Pnuvio.desktop.versionName="$VERSION" -Pnuvio.macos.arch="$ARCH" :composeApp:packageReleaseDmg
+          dmg=$(ls composeApp/build/compose/binaries/main-release/dmg/*.dmg composeApp/build/compose/release-dmgs/*.dmg 2>/dev/null | head -1)
+          printf '%s' "$NUVIO_SIGNING_KEY_B64" | base64 --decode > "$RUNNER_TEMP/signing.key"
+          java .github/ray/SignUpdate.java sign "$RUNNER_TEMP/signing.key" "$dmg"
+          rm -f "$RUNNER_TEMP/signing.key"
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          deploy() { ssh -i "$RUNNER_TEMP/deploy_key" -o IdentitiesOnly=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+            -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=30 "ubuntu@$DEPLOY_HOST" "$@"; }
+          deploy dmg "$ARCH" "$VERSION" < "$dmg"
+          deploy dmg-sig "$ARCH" "$VERSION" < "$dmg.sig"
+      - name: Clean up
+        if: always()
+        run: rm -rf local.properties "$RUNNER_TEMP/signing.key" "$RUNNER_TEMP/deploy_key" composeApp/build/compose
+
+  report:
+    name: Report a failure
+    needs: [merge, build, publish]
+    if: failure()
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.merge.outputs.version }}
+      SHA: ${{ needs.merge.outputs.sha }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      DEPLOY_KEY: ${{ secrets.DEPLOY_KEY }}
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+      DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+    steps:
+      - name: Open or update the issue, notify
+        run: |
+          set -uo pipefail
+          title="Build failed for ${VERSION:-unknown version}"
+          body=$(printf 'Commit `%s`, run %s\n\nNothing was published; the apps keep their current version. The next scheduled run skips this version; a push or a `rebuild` dispatch retries it.\n' "$SHA" "$RUN_URL")
+          n=$(gh issue list --state open --search "\"$title\" in:title" --json number,title --jq ".[] | select(.title == \"$title\") | .number" | head -1)
+          if [[ -n "$n" ]]; then gh issue comment "$n" --body "$body"; else gh issue create --title "$title" --body "$body"; fi
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > "$RUNNER_TEMP/deploy_key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$RUNNER_TEMP/known_hosts"
+          printf 'Nuvio %s did not build. Your app is unchanged. Ask Claude: update Nuvio' "${VERSION:-}" |
+            ssh -i "$RUNNER_TEMP/deploy_key" -o IdentitiesOnly=yes -o UserKnownHostsFile="$RUNNER_TEMP/known_hosts" \
+              -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=30 "ubuntu@$DEPLOY_HOST" notify failed || true
+          rm -f "$RUNNER_TEMP/deploy_key"
