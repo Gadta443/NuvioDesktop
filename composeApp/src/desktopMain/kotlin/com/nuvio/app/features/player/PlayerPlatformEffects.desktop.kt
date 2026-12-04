@@ -10,9 +10,6 @@ import androidx.compose.ui.unit.IntSize
 import com.nuvio.app.features.player.desktop.DesktopHostOs
 import com.nuvio.app.features.player.desktop.DesktopPlayerPictureInPicture
 import com.nuvio.app.features.player.desktop.NativePlayerBridge
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 @Composable
 actual fun LockPlayerToLandscape() = Unit
@@ -78,9 +75,7 @@ internal actual fun rememberPlatformPlayerGestureController(): PlayerGestureCont
 private class DesktopKeepAwakeController : AutoCloseable {
     private var caffeinateProcess: Process? = null
     private var windowsDisplaySleepInhibited = false
-    private var linuxInhibitCookie: Long? = null
-    private var linuxInhibitProcess: Process? = null
-    private var linuxInhibitExecutor: ExecutorService? = null
+    private var linuxKeepAwake: LinuxKeepAwakeController? = null
 
     fun setEnabled(enabled: Boolean) {
         when (DesktopHostOs.current) {
@@ -93,7 +88,10 @@ private class DesktopKeepAwakeController : AutoCloseable {
             }
 
             DesktopHostOs.WINDOWS -> setWindowsDisplaySleepInhibited(enabled)
-            DesktopHostOs.LINUX -> setLinuxInhibitEnabled(enabled)
+            DesktopHostOs.LINUX -> {
+                val controller = linuxKeepAwake ?: LinuxKeepAwakeController().also { linuxKeepAwake = it }
+                controller.setEnabled(enabled)
+            }
             DesktopHostOs.UNKNOWN -> Unit
         }
     }
@@ -131,151 +129,9 @@ private class DesktopKeepAwakeController : AutoCloseable {
         }
     }
 
-    // Subprocess calls below block, so route them off the Compose thread.
-    private fun linuxExecutor(): ExecutorService =
-        linuxInhibitExecutor ?: Executors.newSingleThreadExecutor { runnable ->
-            Thread(runnable, "nuvio-linux-screensaver-inhibit").apply { isDaemon = true }
-        }.also { linuxInhibitExecutor = it }
-
-    // Held together, not as an either/or fallback: testing on KDE Plasma showed a successful
-    // D-Bus Inhibit call alone doesn't stop the screen lock, only systemd-inhibit does - other
-    // DEs may lean on the D-Bus call instead, so both run.
-    private fun setLinuxInhibitEnabled(enabled: Boolean) {
-        linuxExecutor().execute {
-            if (enabled) {
-                if (linuxDbusHoldProcess?.isAlive != true && !tryStartDbusInhibitHolder()) {
-                    if (linuxInhibitCookie == null) tryStartDbusScreenSaverInhibit()
-                }
-                if (linuxInhibitProcess?.isAlive != true) tryStartSystemdInhibit()
-            } else {
-                stopDbusInhibitHolder()
-                stopDbusScreenSaverInhibit()
-                stopSystemdInhibit()
-            }
-        }
-    }
-
-    private var linuxDbusHoldProcess: Process? = null
-
-    // Most ScreenSaver services (Steam's Game Mode idle slideshow, KDE) drop an inhibit as soon as
-    // the D-Bus connection that asked for it closes - and dbus-send exits right after the call.
-    // This helper keeps its connection (and the inhibit) open until we close its stdin or kill it.
-    private fun tryStartDbusInhibitHolder(): Boolean {
-        val script = """
-            import dbus, sys
-            bus = dbus.SessionBus()
-            ss = bus.get_object("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver")
-            cookie = ss.Inhibit("Nuvio", "Media playback", dbus_interface="org.freedesktop.ScreenSaver")
-            print("INHIBITED", cookie, flush=True)
-            sys.stdin.read()
-        """.trimIndent()
-        val process = runCatching {
-            ProcessBuilder("python3", "-c", script).redirectErrorStream(true).start()
-        }.getOrNull() ?: return false
-        val firstLine = runCatching {
-            val reader = process.inputStream.bufferedReader()
-            val result = java.util.concurrent.CompletableFuture.supplyAsync { reader.readLine() }
-            result.get(5, TimeUnit.SECONDS)
-        }.getOrNull()
-        if (firstLine?.startsWith("INHIBITED") != true || !process.isAlive) {
-            process.destroyForcibly()
-            return false
-        }
-        linuxDbusHoldProcess = process
-        return true
-    }
-
-    private fun stopDbusInhibitHolder() {
-        linuxDbusHoldProcess?.let { process ->
-            runCatching { process.outputStream.close() }
-            if (!process.waitFor(2, TimeUnit.SECONDS)) process.destroyForcibly()
-        }
-        linuxDbusHoldProcess = null
-    }
-
-    // Same freedesktop ScreenSaver D-Bus call mpv/VLC/browsers use - KDE, GNOME, and XFCE all honor it.
-    private fun tryStartDbusScreenSaverInhibit(): Boolean {
-        linuxInhibitCookie = runCatching {
-            val (exitCode, output) = runDbusSendBlocking(
-                "--print-reply=literal",
-                "--dest=org.freedesktop.ScreenSaver",
-                "/org/freedesktop/ScreenSaver",
-                "org.freedesktop.ScreenSaver.Inhibit",
-                "string:Nuvio",
-                "string:Media playback",
-            )
-            // --print-reply=literal still prefixes the value with its D-Bus type name (e.g.
-            // "uint32 19346"), it isn't a bare number - take the last token.
-            output.trim().substringAfterLast(' ').takeIf { exitCode == 0 && it.isNotEmpty() }?.toLongOrNull()
-        }.getOrNull()
-        return linuxInhibitCookie != null
-    }
-
-    private fun stopDbusScreenSaverInhibit() {
-        val cookie = linuxInhibitCookie ?: return
-        runCatching {
-            runDbusSendBlocking(
-                "--dest=org.freedesktop.ScreenSaver",
-                "/org/freedesktop/ScreenSaver",
-                "org.freedesktop.ScreenSaver.UnInhibit",
-                "uint32:$cookie",
-            )
-        }
-        linuxInhibitCookie = null
-    }
-
-    // If dbus-daemon never replies, readText() below blocks forever before a waitFor() timeout
-    // would even get a chance to fire, so the watchdog thread is the thing that actually kills it.
-    private fun runDbusSendBlocking(vararg args: String): Pair<Int, String> {
-        val process = ProcessBuilder("dbus-send", "--session", "--type=method_call", *args)
-            .redirectErrorStream(true)
-            .start()
-        Thread {
-            if (!process.waitFor(5, TimeUnit.SECONDS)) {
-                process.destroyForcibly()
-            }
-        }.apply {
-            isDaemon = true
-            start()
-        }
-        val output = process.inputStream.bufferedReader().use { it.readText() }
-        val exitCode = process.waitFor()
-        return exitCode to output
-    }
-
-    // Holds a systemd-logind idle/sleep lock for as long as this child process stays alive.
-    private fun tryStartSystemdInhibit(): Boolean {
-        linuxInhibitProcess = runCatching {
-            ProcessBuilder(
-                "systemd-inhibit",
-                "--what=idle:sleep",
-                "--who=Nuvio",
-                "--why=Media playback",
-                "--mode=block",
-                "sleep",
-                "infinity",
-            ).start()
-        }.getOrNull()
-        return linuxInhibitProcess?.isAlive == true
-    }
-
-    private fun stopSystemdInhibit() {
-        linuxInhibitProcess
-            ?.takeIf(Process::isAlive)
-            ?.destroy()
-        linuxInhibitProcess = null
-    }
-
     override fun close() {
         stopCaffeinate()
         setWindowsDisplaySleepInhibited(false)
-        linuxInhibitExecutor?.let { executor ->
-            executor.execute {
-                stopDbusInhibitHolder()
-                stopDbusScreenSaverInhibit()
-                stopSystemdInhibit()
-            }
-            executor.shutdown()
-        }
+        linuxKeepAwake?.close()
     }
 }

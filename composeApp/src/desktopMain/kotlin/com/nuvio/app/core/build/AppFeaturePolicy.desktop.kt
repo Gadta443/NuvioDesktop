@@ -1,9 +1,5 @@
 package com.nuvio.app.core.build
 
-private val isWindowsDesktop = System.getProperty("os.name")
-    ?.startsWith("Windows", ignoreCase = true)
-    ?: false
-
 actual object AppFeaturePolicy {
     actual val pluginsEnabled: Boolean = true
     actual val downloadsEnabled: Boolean = true
@@ -14,10 +10,10 @@ actual object AppFeaturePolicy {
     actual val accountDeletionEnabled: Boolean = false
     actual val personalMediaAddonCopyEnabled: Boolean = false
     actual val p2pEnabled: Boolean = true
+    actual val usenetEnabled: Boolean = false
     actual val externalPlayerSupported: Boolean = false
-    actual val trailerPlaybackMode: TrailerPlaybackMode =
-        if (isWindowsDesktop) TrailerPlaybackMode.EXTERNAL else TrailerPlaybackMode.IN_APP
-    actual val heroTrailerPlaybackSupported: Boolean = !isWindowsDesktop
+    actual val trailerPlaybackMode: TrailerPlaybackMode = TrailerPlaybackMode.IN_APP
+    actual val heroTrailerPlaybackSupported: Boolean = true
     // This fork updates only from Ray's own feed (signed by their Mac, see nuvio-update), never from official releases.
     actual val inAppUpdaterEnabled: Boolean = com.nuvio.app.features.updater.RayUpdateConfig.FEED_URL.isNotBlank()
     actual val imdbRatingLogoEnabled: Boolean = true
